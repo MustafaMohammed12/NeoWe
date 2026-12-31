@@ -13,7 +13,18 @@ APP=$(find build-sim/Build/Products -name "NeoWe.app" -path "*iphonesimulator*" 
 UDID=$(xcrun simctl list devices available | grep -E "iPhone 1[6-9]|iPhone 17" | head -1 | grep -oE '[0-9A-F-]{36}')
 echo "Simulator: $UDID  App: $APP"
 xcrun simctl boot "$UDID" || true
-xcrun simctl bootstatus "$UDID" -b
+# bootstatus can hang indefinitely on CI runners; bound it to 180s.
+xcrun simctl bootstatus "$UDID" -b &
+BOOT_PID=$!
+for _ in $(seq 1 36); do
+  kill -0 "$BOOT_PID" 2>/dev/null || break
+  sleep 5
+done
+if kill -0 "$BOOT_PID" 2>/dev/null; then
+  echo "bootstatus timed out after 180s; continuing anyway"
+  kill "$BOOT_PID" 2>/dev/null || true
+fi
+wait "$BOOT_PID" 2>/dev/null || true
 xcrun simctl install "$UDID" "$APP"
 names=(home packages services offers recharge support account)
 # Seeded data exists ONLY via this simulator launch argument (no UI path);
