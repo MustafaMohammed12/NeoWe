@@ -120,58 +120,143 @@ struct LoginView: View {
     }
 }
 
-// MARK: Home
+// MARK: Home — agreed WE Glass Light hierarchy (mockup 01): greeting + WE
+// mark, home-internet card FIRST (ring, plan/total, renewal, early renew),
+// mobile balance card, 4 quick actions, landline bill card, offer line.
+// Real WE data only: unknown values show login/empty text, never numbers.
 struct HomeView: View {
     @EnvironmentObject var store: Store
     var body: some View {
         NavigationStack {
-            List {
-                if let s = store.snapshot {
-                    Section {
-                        VStack(spacing: 12) {
-                            UsageRing(fraction: s.usedFraction, remainGB: s.remainGB, totalGB: s.totalGB)
-                            HStack {
-                                stat("المستخدم", "\(String(format: "%.1f", s.usedGB)) جيجا", "chart.bar.fill")
-                                stat("المتبقي", "\(String(format: "%.1f", s.remainGB)) جيجا", "checkmark.circle.fill")
-                                stat("الاستخدام", "\(Int(s.usedFraction * 100))٪", "percent")
+            ScrollView {
+                GlassEffectContainer(spacing: 16) {
+                    VStack(spacing: 16) {
+                        header
+                        if let s = store.snapshot {
+                            homeInternetCard(s)
+                            mobileCard(s)
+                            quickActions
+                            landlineCard
+                            if let offer = store.offers.first {
+                                Link(destination: URL(string: offer.url) ?? URL(string: "https://www.te.eg/en/personal/promotions")!) {
+                                    Label("عرض ليك: \(offer.title)", systemImage: "gift.fill")
+                                        .font(.subheadline.bold()).foregroundStyle(.purple)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
                             }
-                        }.frame(maxWidth: .infinity).listRowBackground(Color.clear)
-                    } header: {
-                        Text(s.ownerName.isEmpty ? "أهلاً بيك" : "أهلاً، \(s.ownerName)")
-                    } footer: {
-                        Text("\(s.offerName) • \(s.landlineMasked)")
-                    }
-                    Section("خطك") {
-                        LabeledContent("الرصيد", value: egp(s.balanceEGP))
-                        LabeledContent("تاريخ التجديد", value: dateText(s.expires))
-                        if let d = s.daysLeft { LabeledContent("الأيام المتبقية", value: "\(Int(d.rounded())) يوم") }
-                        if let daily = s.dailyAllowanceGB {
-                            LabeledContent("حصتك اليومية", value: "\(String(format: "%.1f", daily)) جيجا/يوم")
+                        } else {
+                            ContentUnavailableView("سجّل دخول الأول", systemImage: "person.crop.circle.badge.exclamationmark",
+                                description: Text(store.errorMessage ?? "سجّل دخول بحساب WE عشان تشوف استهلاكك ورصيدك الحقيقيين."))
                         }
-                        if let down = s.downMbps {
-                            LabeledContent("السرعة", value: "لحد \(Int(down)) ميجا\(s.upMbps.map { " / رفع \(Int($0))" } ?? "")")
-                        }
-                        LabeledContent("آخر تحديث", value: dateText(s.syncedAt))
-                    }
-                } else {
-                    ContentUnavailableView("سجّل دخول الأول", systemImage: "person.crop.circle.badge.exclamationmark",
-                        description: Text(store.errorMessage ?? "سجّل دخول بحساب WE عشان تشوف استهلاكك الحقيقي."))
+                    }.padding()
                 }
             }
+            .background(Color(.systemGroupedBackground))
             .navigationTitle("الرئيسية")
+            .navigationBarTitleDisplayMode(.inline)
             .refreshable { await store.refresh() }
             .toolbar {
                 Button { Task { await store.refresh() } } label: { Image(systemName: "arrow.clockwise") }
             }
+            .task { if store.offers.isEmpty { await store.refreshOffers() } }
         }
         .environment(\.layoutDirection, .rightToLeft)
     }
-    private func stat(_ title: String, _ value: String, _ icon: String) -> some View {
-        VStack(spacing: 4) {
-            Image(systemName: icon).foregroundStyle(.purple)
-            Text(value).font(.headline)
-            Text(title).font(.caption).foregroundStyle(.secondary)
-        }.frame(maxWidth: .infinity)
+
+    private var header: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(store.snapshot?.ownerName.isEmpty == false
+                     ? "أهلاً، \(store.snapshot!.ownerName)" : "أهلاً بيك")
+                    .font(.title.bold())
+                Text(store.snapshot.map { "\($0.offerName) • \($0.landlineMasked)" }
+                     ?? "إنترنت منزلي وموبايل وأرضي في مكان واحد")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text("WE").font(.headline.bold()).foregroundStyle(.white)
+                .frame(width: 52, height: 52)
+                .background(Circle().fill(.purple))
+                .accessibilityLabel("WE")
+        }
+    }
+
+    private func homeInternetCard(_ s: AccountSnapshot) -> some View {
+        HStack(spacing: 16) {
+            UsageRing(fraction: s.usedFraction, remainGB: s.remainGB, totalGB: s.totalGB)
+                .scaleEffect(0.72).frame(width: 138, height: 138)
+            VStack(alignment: .leading, spacing: 8) {
+                Label("الإنترنت المنزلي", systemImage: "house.fill").font(.headline).foregroundStyle(.purple)
+                Text("من \(String(format: "%.0f", s.totalGB)) جيجا").font(.title3.bold())
+                if let d = s.daysLeft {
+                    Text("التجديد بعد \(Int(d.rounded())) يوم • \(dateText(s.expires))")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                if let daily = s.dailyAllowanceGB {
+                    Text("حصتك \(String(format: "%.1f", daily)) جيجا/يوم").font(.caption).foregroundStyle(.secondary)
+                }
+                NavigationLink { PortalServiceView(kind: "early-renew") } label: {
+                    Text("تجديد مبكر").bold().frame(maxWidth: .infinity)
+                }.buttonStyle(.glassProminent).tint(.purple)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(18)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28))
+    }
+
+    private func mobileCard(_ s: AccountSnapshot) -> some View {
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("رصيدك", systemImage: "iphone").font(.headline).foregroundStyle(.purple)
+                Text(egp(s.balanceEGP)).font(.largeTitle.bold())
+                Text(s.renewalEGP.map { "تكلفة التجديد \(egp($0))" }
+                     ?? "رصيد حسابك على WE")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer()
+            NavigationLink { PortalServiceView(kind: "voucher") } label: {
+                Text("اشحن الآن").bold()
+            }.buttonStyle(.glassProminent).tint(.teal)
+        }
+        .padding(18)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28))
+    }
+
+    private var quickActions: some View {
+        HStack(spacing: 12) {
+            quick("شحن رصيد", "plus.circle.fill") { PortalServiceView(kind: "voucher") }
+            quick("دفع فاتورة", "doc.text.fill") { PortalServiceView(kind: "invoices") }
+            quick("تجديد مبكر", "arrow.triangle.2.circlepath") { PortalServiceView(kind: "early-renew") }
+            quick("باقات إضافية", "cart.fill") { PortalServiceView(kind: "buy-addon") }
+        }
+    }
+    private func quick<Dest: View>(_ title: String, _ icon: String,
+                                   @ViewBuilder dest: @escaping () -> Dest) -> some View {
+        NavigationLink { dest() } label: {
+            VStack(spacing: 8) {
+                Image(systemName: icon).font(.title2).foregroundStyle(.purple)
+                Text(title).font(.caption.bold()).foregroundStyle(.primary)
+                    .multilineTextAlignment(.center).lineLimit(2)
+            }.frame(maxWidth: .infinity).padding(.vertical, 14)
+        }
+        .buttonStyle(.glass)
+    }
+
+    private var landlineCard: some View {
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("فاتورة الخط الأرضي", systemImage: "phone.fill").font(.headline)
+                Text("المستحق وتاريخ الاستحقاق من حسابك على WE")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer()
+            NavigationLink { PortalServiceView(kind: "invoices") } label: {
+                Text("ادفع").bold()
+            }.buttonStyle(.glassProminent).tint(.purple)
+        }
+        .padding(18)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28))
     }
 }
 
