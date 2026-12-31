@@ -36,6 +36,7 @@ final class Store: ObservableObject {
     }
 
     func login(landline: String, password: String, remember: Bool = false) async {
+        guard !isLoading else { return } // one login attempt at a time, ever
         isLoading = true; errorMessage = nil
         defer { isLoading = false }
         do {
@@ -46,6 +47,7 @@ final class Store: ObservableObject {
         } catch { errorMessage = error.localizedDescription }
     }
     func submitCaptcha(code: String) async {
+        guard !isLoading else { return }
         isLoading = true; errorMessage = nil
         defer { isLoading = false }
         do {
@@ -64,10 +66,9 @@ final class Store: ObservableObject {
             snapshot = try await WEAPI.shared.fetchSnapshot()
             checkQuotaAlert()
         } catch WEError.sessionExpired {
-            // Re-login only if user enabled remember-me; captcha surfaces if WE asks
-            if let ll = Keychain.get("landline"), let pw = Keychain.get("password") {
-                await login(landline: ll, password: pw, remember: true)
-            } else { snapshot = nil; errorMessage = WEError.sessionExpired.localizedDescription }
+            // Never auto re-login: a stale saved password would burn WE's
+            // limited incorrect-attempt slots without the user tapping.
+            snapshot = nil; errorMessage = WEError.sessionExpired.localizedDescription
         } catch { errorMessage = error.localizedDescription }
         await refreshOffers()
     }

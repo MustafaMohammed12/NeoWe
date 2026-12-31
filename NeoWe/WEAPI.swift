@@ -24,6 +24,9 @@ final class WEAPI {
     private var sessSubscriberId: String?
     private var sessAccountId: String?
     private var sessOwnerName = ""
+    // Memory-only lockout guard: after WE reports max incorrect attempts,
+    // refuse further network login attempts until the hour WE asked for.
+    private var loginLockedUntil: Date?
 
     private init() {
         // Ephemeral: cookies/cache live in memory only, nothing on disk.
@@ -55,13 +58,20 @@ final class WEAPI {
         return "\(landline.prefix(2))\(String(repeating: "*", count: landline.count - 6))\(landline.suffix(4))"
     }
 
+    // Match upstream we-quota-monitor exactly: desktop Chrome UA (payload
+    // says isMobile:"N"), en-US, Sec-Fetch cors headers. Captcha request
+    // uses these WITHOUT channelid/isselfcare; API calls add them.
+    private func corsHeaders() -> [String: String] {
+        ["User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+         "Accept": "application/json, text/plain, */*",
+         "Accept-Language": "en-US,en;q=0.9,ar;q=0.8",
+         "Origin": "https://my.te.eg", "Referer": portal,
+         "Content-Type": "application/json",
+         "Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Site": "same-site"]
+    }
     private func headers(csrf: String? = nil, utoken: String? = nil) -> [String: String] {
-        var h = ["User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15",
-                 "Accept": "application/json, text/plain, */*",
-                 "Accept-Language": "ar-EG,ar;q=0.9,en;q=0.8",
-                 "Origin": "https://my.te.eg", "Referer": portal,
-                 "Content-Type": "application/json",
-                 "channelid": "702", "isselfcare": "true"]
+        var h = corsHeaders()
+        h["channelid"] = "702"; h["isselfcare"] = "true"
         if let csrf { h["csrftoken"] = csrf }
         if let utoken, !utoken.isEmpty { h["u-token"] = utoken }
         return h
@@ -97,27 +107,45 @@ final class WEAPI {
 
     // MARK: login
     /// Step 1. Throws WEError.captchaNeeded(imageData:) when WE wants a human code.
-    func loginBegin(landline raw: String, password: String, remember: Bool = false) async throws -> AccountSnapshot {
+    func loginBegin(landline raw: String, password: String, remember: Bool = false,
+                    authenticateIfNoCaptcha: Bool = true) async throws -> AccountSnapshot {
+        if let until = loginLockedUntil, until > Date() {
+            let mins = max(Int(ceil(until.timeIntervalSinceNow / 60)), 1)
+            throw WEError.message("WE قفلت محاولات الدخول مؤقتاً — جرّب بعد حوالي \(mins) دقيقة، ومتحاولش قبل كده")
+        }
         let landline = try Self.normalizeLandline(raw)
         guard !password.isEmpty else { throw WEError.message("اكتب كلمة السر بتاعة حساب my.te.eg") }
-        // warm portal session cookies
-        if let url = URL(string: portal) { _ = try? await session.data(from: url) }
+        // warm portal session cookies (upstream: UA header only)
+        if let url = URL(string: portal) {
+            var req = URLRequest(url: url)
+            req.setValue(corsHeaders()["User-Agent"], forHTTPHeaderField: "User-Agent")
+            _ = try? await session.data(for: req)
+        }
         _ = try? await post("\(apiBase)/v1/common/querySysParams", headers: headers(), json: [:])
 
-        let cap = try await post(captchaURL, headers: headers(),
+        let cap = try await post(captchaURL, headers: corsHeaders(),
                                  json: ["merchantName": "E-Care", "serviceName": "Login", "identifier": landline])
-        let token = (cap["token"] as? String) ?? (cap["captchaToken"] as? String) ?? ""
+        let token = (cap["token"] as? String) ?? ""
         let status = (cap["status"] as? String ?? "").lowercased()
         if status == "blocked" || token.isEmpty {
             throw WEError.message("WE أوقفت محاولات الدخول مؤقتاً — استنى شوية وحاول تاني")
         }
         let needHuman = (cap["requireInteraction"] as? Bool) ?? false
-        if needHuman, let img = cap["captcha"] as? String {
-            let b64 = img.contains(",") ? String(img.split(separator: ",", maxSplits: 1)[1]) : img
-            if let data = Data(base64Encoded: b64) {
-                pendingCaptchaToken = token; pendingLandline = landline; pendingPassword = password; pendingRemember = remember
-                throw WEError.captchaNeeded(imageData: data)
+        if needHuman {
+            // Never authenticate without the human code: a codeless attempt
+            // can burn one of WE's limited incorrect-attempt slots.
+            guard let img = cap["captcha"] as? String else {
+                throw WEError.message("WE طلبت رمز تحقق بس الصورة ما وصلتش — دوس تسجيل الدخول تاني")
             }
+            let b64 = img.contains(",") ? String(img.split(separator: ",", maxSplits: 1)[1]) : img
+            guard let data = Data(base64Encoded: b64) else {
+                throw WEError.message("WE طلبت رمز تحقق بس الصورة ما وصلتش — دوس تسجيل الدخول تاني")
+            }
+            pendingCaptchaToken = token; pendingLandline = landline; pendingPassword = password; pendingRemember = remember
+            throw WEError.captchaNeeded(imageData: data)
+        }
+        guard authenticateIfNoCaptcha else {
+            throw WEError.message("رمز التحقق غلط — دوس تسجيل الدخول تاني بنفسك")
         }
         return try await authenticate(landline: landline, password: password, capToken: token, imgCode: nil, remember: remember)
     }
@@ -132,8 +160,10 @@ final class WEAPI {
             return snap
         } catch let e as WEError {
             if case .message(let m) = e, m.contains("رمز التحقق") {
-                // fresh captcha for retry
-                return try await loginBegin(landline: landline, password: password, remember: pendingRemember)
+                // Fresh captcha image only — never auto-authenticate again
+                // (that would burn another incorrect-attempt slot unseen).
+                return try await loginBegin(landline: landline, password: password,
+                                            remember: pendingRemember, authenticateIfNoCaptcha: false)
             }
             throw e
         }
@@ -148,15 +178,32 @@ final class WEAPI {
         guard retOK(v) else {
             let errNo = String(describing: (v["header"] as? [String: Any])?["errorNo"] ?? "")
             switch errNo {
-            case "60301023110815001": throw WEError.message("رقم الأرضي أو كلمة السر غير صحيحة")
-            case "60301023110815002": throw WEError.message("وصلت للحد الأقصى لمحاولات الدخول — استنى شوية")
+            case "60301023110815001": throw WEError.message("رقم الأرضي أو كلمة السر غير صحيحة — وقّف ومتكررش المحاولة بنفس كلمة السر")
+            case "60301023110815002":
+                loginLockedUntil = Date().addingTimeInterval(3600)
+                throw WEError.message("WE قفلت محاولات الدخول مؤقتاً عشان وصلت للحد الأقصى للمحاولات الغلط — جرّب بعد ساعة")
             case "60301024031920530": throw WEError.message("رقم الأرضي غير مسجل — تأكد من كود المحافظة")
+            case "60301024031920531": throw WEError.message("حالة الخط غير نشطة على WE")
             case "60301025072100004": throw WEError.message("رمز التحقق غير صحيح أو منتهي — جرّب تاني")
-            default: throw WEError.message("فشل الدخول من WE: \(headerMsg(v))")
+            default:
+                // WE also returns the lock with an unmapped errorNo; upstream
+                // sniffs the message. Map it to Arabic + arm the lock guard.
+                let msg = headerMsg(v).lowercased()
+                if ["maximum number", "too many", "try again after", "الحد الأقصى"].contains(where: { msg.contains($0) }) {
+                    loginLockedUntil = Date().addingTimeInterval(3600)
+                    throw WEError.message("WE قفلت محاولات الدخول مؤقتاً عشان وصلت للحد الأقصى للمحاولات الغلط — جرّب بعد ساعة، ومتحاولش قبل كده")
+                }
+                if ["captcha", "verification code", "verify code", "image code", "imgcode", "check code"].contains(where: { msg.contains($0) }) {
+                    throw WEError.message("رمز التحقق غير صحيح أو منتهي — جرّب تاني")
+                }
+                throw WEError.message("فشل الدخول من WE: \(headerMsg(v))")
             }
         }
+        loginLockedUntil = nil
         let body = v["body"] as? [String: Any] ?? [:]
-        let csrf = (body["csrfToken"] as? String) ?? (body["csrftoken"] as? String) ?? ""
+        // Upstream reads body.token as the csrf token (was missing here:
+        // a successful login would have failed session setup).
+        let csrf = (body["token"] as? String) ?? (body["csrfToken"] as? String) ?? (body["csrftoken"] as? String) ?? ""
         let subId = String(describing: (body["subscriber"] as? [String: Any])?["subscriberId"] ?? "")
         let acctId = String(describing: (body["account"] as? [String: Any])?["acctId"] ?? "")
         guard !csrf.isEmpty, !subId.isEmpty, subId != "<null>" else {
