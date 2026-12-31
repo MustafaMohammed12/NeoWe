@@ -1,4 +1,5 @@
 import SwiftUI
+import LocalAuthentication
 
 // MARK: Login
 struct LoginView: View {
@@ -7,6 +8,10 @@ struct LoginView: View {
     @State private var password = ""
     @State private var captchaCode = ""
     @State private var remember = false // default OFF: session only, nothing saved
+    // Official MyWE account types: home internet / landline / mobile.
+    @State private var accountType = "internet" // internet | landline | mobile
+    @State private var officialPage: OfficialLoginPage?
+    private struct OfficialLoginPage: Identifiable { let id: String; let title: String; let url: String }
     var body: some View {
         ZStack {
             AuroraBackground()
@@ -19,7 +24,19 @@ struct LoginView: View {
                             .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }.padding(.top, 40)
                     VStack(spacing: 14) {
-                        TextField("رقم التليفون الأرضي (بكود المحافظة)", text: $landline)
+                        Picker("نوع الحساب", selection: $accountType) {
+                            Text("إنترنت منزلي").tag("internet")
+                            Text("خط أرضي").tag("landline")
+                            Text("موبايل").tag("mobile")
+                        }.pickerStyle(.segmented)
+                        Text(accountType == "internet"
+                             ? "رقم الخدمة: رقم الأرضي المشترك عليه الإنترنت بكود المحافظة"
+                             : accountType == "landline"
+                             ? "رقم الخدمة: رقم الخط الأرضي بكود المحافظة — الدخول من بوابة WE الرسمية"
+                             : "رقم الخدمة: رقم موبايل WE (015...) — الدخول من بوابة WE الرسمية")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        TextField(accountType == "mobile" ? "رقم موبايل WE" : "رقم التليفون الأرضي (بكود المحافظة)", text: $landline)
                             .keyboardType(.phonePad).textContentType(.telephoneNumber)
                             .padding().glassCard(radius: 16)
                         SecureField("كلمة سر حساب my.te.eg", text: $password)
@@ -40,9 +57,17 @@ struct LoginView: View {
                             Text(err).font(.subheadline).foregroundStyle(.red).multilineTextAlignment(.center)
                         }
                         Button {
-                            Task {
-                                if store.captchaImage != nil { await store.submitCaptcha(code: captchaCode) }
-                                else { await store.login(landline: landline, password: password, remember: remember) }
+                            if accountType != "internet" {
+                                // Landline/mobile accounts live on WE's official
+                                // portal; NeoWe's native protocol is home-internet.
+                                officialPage = accountType == "landline"
+                                    ? OfficialLoginPage(id: "landline", title: "دخول الخط الأرضي — WE الرسمي", url: "https://billing.te.eg/ar-EG/Login")
+                                    : OfficialLoginPage(id: "mobile", title: "دخول الموبايل — WE الرسمي", url: "https://my.te.eg/")
+                            } else {
+                                Task {
+                                    if store.captchaImage != nil { await store.submitCaptcha(code: captchaCode) }
+                                    else { await store.login(landline: landline, password: password, remember: remember) }
+                                }
                             }
                         } label: {
                             HStack {
@@ -51,11 +76,21 @@ struct LoginView: View {
                             }.frame(maxWidth: .infinity).padding()
                         }
                         .buttonStyle(.borderedProminent).tint(.purple)
-                        .disabled(store.isLoading || landline.isEmpty || password.isEmpty)
+                        .disabled(store.isLoading || (accountType == "internet" && (landline.isEmpty || password.isEmpty)))
+                        HStack(spacing: 18) {
+                            Button("نسيت كلمة السر؟") {
+                                officialPage = OfficialLoginPage(id: "forgot", title: "استعادة كلمة السر — WE الرسمي", url: "https://my.te.eg/user/reset-password")
+                            }
+                            Button("إنشاء حساب") {
+                                officialPage = OfficialLoginPage(id: "signup", title: "إنشاء حساب — WE الرسمي", url: "https://my.te.eg/user/signup")
+                            }
+                        }.font(.subheadline)
+                        Text("إنشاء الحساب واستعادة كلمة السر بيتموا برمز تحقق SMS على رقم الموبايل المسجل في التعاقد، على صفحة WE الرسمية. الدخول بحسابات التواصل (Facebook/Google/Apple) متاح هناك برضه.")
+                            .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         Toggle("افتكر تسجيل الدخول (Keychain)", isOn: $remember)
                             .font(.subheadline)
-                        if store.hasRememberedLogin && store.captchaImage == nil {
-                            Button("دخول بالبيانات المحفوظة") { Task { await store.loginRemembered() } }
+                        if store.hasRememberedLogin && store.captchaImage == nil && accountType == "internet" {
+                            Button("دخول بالبيانات المحفوظة (بصمة/وجه)") { unlockRemembered() }
                         }
                         Button("تجربة ببيانات تجريبية") { store.enterDemo() }
                         Text("الخصوصية: مفيش أي بيانات بتتحفظ افتراضياً — الجلسة في الذاكرة بس وبتتمسح لما تقفل البرنامج. لو فعّلت «افتكر تسجيل الدخول» بيتحفظ رقم الأرضي وكلمة السر بس في Keychain على جهازك. مفيش تحليلات ولا تتبع ولا سيرفر وسيط؛ الاتصال بسيرفرات WE الرسمية بس.")
@@ -65,6 +100,21 @@ struct LoginView: View {
             }
         }
         .environment(\.layoutDirection, .rightToLeft)
+        .sheet(item: $officialPage) { page in
+            NavigationStack { OfficialPageView(title: page.title, urlString: page.url) }
+                .environment(\.layoutDirection, .rightToLeft)
+        }
+    }
+    private func unlockRemembered() {
+        let ctx = LAContext()
+        var err: NSError?
+        guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) else {
+            Task { await store.loginRemembered() }; return
+        }
+        ctx.evaluatePolicy(.deviceOwnerAuthentication,
+                           localizedReason: "تأكيد هويتك للدخول بالبيانات المحفوظة") { ok, _ in
+            if ok { Task { @MainActor in await store.loginRemembered() } }
+        }
     }
 }
 

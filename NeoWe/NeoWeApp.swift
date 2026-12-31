@@ -23,8 +23,9 @@ struct RootView: View {
     }()
     private let tabs: [(String, String)] = [
         ("الرئيسية", "house.fill"), ("الباقات", "shippingbox.fill"),
-        ("العروض", "gift.fill"), ("الشحن", "creditcard.fill"),
-        ("الدعم", "lifepreserver.fill"), ("حسابي", "person.crop.circle.fill")
+        ("خدمات", "square.grid.2x2.fill"), ("العروض", "gift.fill"),
+        ("الشحن", "creditcard.fill"), ("الدعم", "lifepreserver.fill"),
+        ("حسابي", "person.crop.circle.fill")
     ]
     var body: some View {
         if store.isLoggedIn {
@@ -32,10 +33,11 @@ struct RootView: View {
                 Group {
                     switch tab {
                     case 1: PackagesView()
-                    case 2: OffersView()
-                    case 3: RechargeView()
-                    case 4: SupportView()
-                    case 5: AccountView()
+                    case 2: ServicesView()
+                    case 3: OffersView()
+                    case 4: RechargeView()
+                    case 5: SupportView()
+                    case 6: AccountView()
                     default: HomeView()
                     }
                 }
@@ -46,7 +48,7 @@ struct RootView: View {
                             withAnimation(.easeOut(duration: 0.18)) { tab = i }
                         } label: {
                             VStack(spacing: 3) {
-                                Image(systemName: t.1).font(.system(size: 19))
+                                Image(systemName: t.1).font(.system(size: 17))
                                 Text(t.0).font(.caption2)
                             }
                             .foregroundStyle(tab == i ? Color.purple : Color.secondary)

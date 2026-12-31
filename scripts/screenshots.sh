@@ -15,10 +15,10 @@ echo "Simulator: $UDID  App: $APP"
 xcrun simctl boot "$UDID" || true
 xcrun simctl bootstatus "$UDID" -b
 xcrun simctl install "$UDID" "$APP"
-names=(home packages offers recharge support account)
+names=(home packages services offers recharge support account)
 for mode in light dark; do
   xcrun simctl ui "$UDID" appearance "$mode"
-  for i in 0 1 2 3 4 5; do
+  for i in 0 1 2 3 4 5 6; do
     xcrun simctl terminate "$UDID" com.neowe.personal || true
     xcrun simctl launch "$UDID" com.neowe.personal -demo -tab "$i"
     sleep 6
