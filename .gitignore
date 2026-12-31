@@ -1,1 +1,7 @@
 build/
+build-sim/
+Payload/
+*.ipa
+screenshots/
+NeoWe.xcodeproj/
+.DS_Store
