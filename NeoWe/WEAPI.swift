@@ -17,6 +17,8 @@ final class WEAPI {
     private var pendingLandline: String?
     private var pendingPassword: String?
     private var pendingRemember = false
+    private var pendingAccountType = "internet" // internet | landline | mobile
+    private var sessAccountType = "internet"
     // Session-only (memory): never written to disk/Keychain.
     private var sessLandline: String?
     private var sessCsrf: String?
@@ -50,6 +52,16 @@ final class WEAPI {
         else if digits.hasPrefix("20"), digits.count >= 11 { digits = "0" + digits.dropFirst(2) }
         guard digits.hasPrefix("0"), !digits.hasPrefix("00"), (9...10).contains(digits.count) else {
             throw WEError.message("رقم الأرضي لازم يبدأ بكود المحافظة (9 أو 10 أرقام، مثال 034567890)")
+        }
+        return digits
+    }
+    static func normalizeMobile(_ raw: String) throws -> String {
+        let map: [Character: Character] = ["٠":"0","١":"1","٢":"2","٣":"3","٤":"4","٥":"5","٦":"6","٧":"7","٨":"8","٩":"9"]
+        var digits = String(raw.map { map[$0] ?? $0 }.filter { $0.isNumber })
+        if digits.hasPrefix("0020") { digits = "0" + digits.dropFirst(4) }
+        else if digits.hasPrefix("20"), digits.count == 12 { digits = "0" + digits.dropFirst(2) }
+        guard digits.count == 11, digits.hasPrefix("01") else {
+            throw WEError.message("رقم الموبايل لازم يكون 11 رقم ويبدأ بـ 01")
         }
         return digits
     }
@@ -108,12 +120,14 @@ final class WEAPI {
     // MARK: login
     /// Step 1. Throws WEError.captchaNeeded(imageData:) when WE wants a human code.
     func loginBegin(landline raw: String, password: String, remember: Bool = false,
-                    authenticateIfNoCaptcha: Bool = true) async throws -> AccountSnapshot {
+                    authenticateIfNoCaptcha: Bool = true,
+                    accountType: String = "internet") async throws -> AccountSnapshot {
         if let until = loginLockedUntil, until > Date() {
             let mins = max(Int(ceil(until.timeIntervalSinceNow / 60)), 1)
             throw WEError.message("WE قفلت محاولات الدخول مؤقتاً — جرّب بعد حوالي \(mins) دقيقة، ومتحاولش قبل كده")
         }
-        let landline = try Self.normalizeLandline(raw)
+        let landline = accountType == "mobile"
+            ? try Self.normalizeMobile(raw) : try Self.normalizeLandline(raw)
         guard !password.isEmpty else { throw WEError.message("اكتب كلمة السر بتاعة حساب my.te.eg") }
         // warm portal session cookies (upstream: UA header only)
         if let url = URL(string: portal) {
@@ -141,13 +155,13 @@ final class WEAPI {
             guard let data = Data(base64Encoded: b64) else {
                 throw WEError.message("WE طلبت رمز تحقق بس الصورة ما وصلتش — دوس تسجيل الدخول تاني")
             }
-            pendingCaptchaToken = token; pendingLandline = landline; pendingPassword = password; pendingRemember = remember
+            pendingCaptchaToken = token; pendingLandline = landline; pendingPassword = password; pendingRemember = remember; pendingAccountType = accountType
             throw WEError.captchaNeeded(imageData: data)
         }
         guard authenticateIfNoCaptcha else {
             throw WEError.message("رمز التحقق غلط — دوس تسجيل الدخول تاني بنفسك")
         }
-        return try await authenticate(landline: landline, password: password, capToken: token, imgCode: nil, remember: remember)
+        return try await authenticate(landline: landline, password: password, capToken: token, imgCode: nil, remember: remember, accountType: accountType)
     }
 
     func loginSubmitCaptcha(code: String) async throws -> AccountSnapshot {
@@ -155,7 +169,7 @@ final class WEAPI {
             throw WEError.message("ابدأ تسجيل الدخول من الأول")
         }
         do {
-            let snap = try await authenticate(landline: landline, password: password, capToken: token, imgCode: code, remember: pendingRemember)
+            let snap = try await authenticate(landline: landline, password: password, capToken: token, imgCode: code, remember: pendingRemember, accountType: pendingAccountType)
             pendingCaptchaToken = nil; pendingLandline = nil; pendingPassword = nil; pendingRemember = false
             return snap
         } catch let e as WEError {
@@ -163,16 +177,21 @@ final class WEAPI {
                 // Fresh captcha image only — never auto-authenticate again
                 // (that would burn another incorrect-attempt slot unseen).
                 return try await loginBegin(landline: landline, password: password,
-                                            remember: pendingRemember, authenticateIfNoCaptcha: false)
+                                            remember: pendingRemember, authenticateIfNoCaptcha: false,
+                                            accountType: pendingAccountType)
             }
             throw e
         }
     }
 
-    private func authenticate(landline: String, password: String, capToken: String, imgCode: String?, remember: Bool) async throws -> AccountSnapshot {
-        let fbb = "FBB" + landline.dropFirst()
-        var payload: [String: Any] = ["acctId": fbb, "password": password, "appLocale": "en-US",
-                                      "isSelfcare": "Y", "isMobile": "N", "imgCacheKey": capToken]
+    private func authenticate(landline: String, password: String, capToken: String, imgCode: String?, remember: Bool,
+                              accountType: String = "internet") async throws -> AccountSnapshot {
+        // Official account types: home internet + landline use the FBB
+        // service id; mobile uses the WE mobile number itself.
+        let acct = accountType == "mobile" ? landline : "FBB" + landline.dropFirst()
+        var payload: [String: Any] = ["acctId": acct, "password": password, "appLocale": "en-US",
+                                      "isSelfcare": "Y", "isMobile": accountType == "mobile" ? "Y" : "N",
+                                      "imgCacheKey": capToken]
         if let imgCode { payload["imgCode"] = imgCode.trimmingCharacters(in: .whitespaces) }
         let v = try await post("\(apiBase)/v1/auth/userAuthenticate", headers: headers(), json: payload)
         guard retOK(v) else {
@@ -211,7 +230,7 @@ final class WEAPI {
         }
         // Session tokens/ids/owner: memory only. Keychain holds ONLY the
         // landline+password, and only if the user enabled "remember me".
-        sessLandline = landline; sessCsrf = csrf
+        sessLandline = landline; sessCsrf = csrf; sessAccountType = accountType
         sessUtoken = (body["utoken"] as? String) ?? (body["uToken"] as? String) ?? ""
         sessSubscriberId = subId; sessAccountId = acctId; sessOwnerName = ownerName(body)
         if remember {
@@ -222,7 +241,15 @@ final class WEAPI {
         }
         // Purge legacy keys from older builds that saved session data.
         for k in ["csrf", "utoken", "subscriberId", "accountId", "ownerName", "cookies"] { Keychain.delete(k) }
-        return try await fetchSnapshot()
+        if accountType == "internet" { return try await fetchSnapshot() }
+        // Landline/mobile session established on WE; home-internet snapshot
+        // endpoints may not apply, so show the account shell and let the
+        // portal services (invoices/lines/bonus) read their own data.
+        if let snap = try? await fetchSnapshot() { return snap }
+        return AccountSnapshot(ownerName: sessOwnerName,
+                               landlineMasked: Self.mask(landline),
+                               offerName: accountType == "mobile" ? "خط WE موبايل" : "خط أرضي WE",
+                               syncedAt: Date(), isDemo: false)
     }
 
     private func ownerName(_ body: [String: Any]) -> String {
@@ -239,6 +266,29 @@ final class WEAPI {
 
 
     var hasSession: Bool { sessCsrf != nil }
+
+    // MARK: official portal services (public my.te.eg bundle endpoints)
+    /// Session identifiers the portal itself sends in plain calls.
+    var portalBasePayload: [String: Any] {
+        var p: [String: Any] = ["appLocale": "ar-EG", "isSelfcare": "Y"]
+        if let sessAccountId, !sessAccountId.isEmpty { p["acctId"] = sessAccountId }
+        if let sessSubscriberId, !sessSubscriberId.isEmpty { p["subscriberId"] = sessSubscriberId }
+        if let sessLandline {
+            p["msisdn"] = "FBB" + sessLandline.dropFirst()
+            p["serviceNumber"] = sessLandline
+            p["servNumber"] = sessLandline
+            p["numberServiceType"] = "FBB"
+        }
+        return p
+    }
+    func portalPost(_ path: String, json: [String: Any]) async throws -> [String: Any] {
+        guard let csrf = sessCsrf else { throw WEError.sessionExpired }
+        let clean = path.hasPrefix("/") ? String(path.dropFirst()) : path
+        return try await post("\(apiBase)/\(clean)",
+                              headers: headers(csrf: csrf, utoken: sessUtoken), json: json)
+    }
+    func portalOK(_ v: [String: Any]) -> Bool { retOK(v) }
+    func portalMessage(_ v: [String: Any]) -> String { headerMsg(v) }
     var hasRememberedLogin: Bool { Keychain.get("landline") != nil && Keychain.get("password") != nil }
 
     func logout() {

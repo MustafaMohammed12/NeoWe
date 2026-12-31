@@ -35,12 +35,12 @@ final class Store: ObservableObject {
             .appendingPathComponent("snapshot.json")
     }
 
-    func login(landline: String, password: String, remember: Bool = false) async {
+    func login(landline: String, password: String, remember: Bool = false, accountType: String = "internet") async {
         guard !isLoading else { return } // one login attempt at a time, ever
         isLoading = true; errorMessage = nil
         defer { isLoading = false }
         do {
-            snapshot = try await WEAPI.shared.loginBegin(landline: landline, password: password, remember: remember)
+            snapshot = try await WEAPI.shared.loginBegin(landline: landline, password: password, remember: remember, accountType: accountType)
             demoMode = false; checkQuotaAlert()
         } catch WEError.captchaNeeded(let data) {
             captchaImage = data

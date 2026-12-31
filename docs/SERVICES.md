@@ -37,13 +37,15 @@ official web views use a non-persistent data store, no tracking/server.
 ## Login account types (official MyWE)
 - Home internet: service number = landline with governorate code + password.
   NeoWe native (captcha.te.eg -> api-my.te.eg userAuthenticate).
-- Landline: service number = landline with governorate code. NeoWe opens
-  official https://billing.te.eg/ar-EG/Login in-app.
-- Mobile: service number = WE mobile number. NeoWe opens official
-  https://my.te.eg/ in-app (no documented mobile e-channel login in
-  open-source clients; private MyWE API not used).
+- Landline: service number = landline with governorate code. NeoWe native login attempt on same portal endpoint; official
+  https://billing.te.eg/ar-EG/Login fallback in-app.
+- Mobile: service number = WE mobile number. NeoWe native login attempt (acctId = mobile number,
+  isMobile=Y) on same portal endpoint; official https://my.te.eg/
+  fallback in-app. Untested without real login.
 - Create account / forgot password: SMS OTP to contract mobile, official
   https://my.te.eg/user/signup and /user/reset-password in-app.
   Social login (Facebook/Google/Huawei/Apple) on official portal.
 - Biometric: Face ID/Touch ID gate for remembered home-internet login
   (Keychain only if remember-me enabled).
+
+See docs/ENDPOINTS.md for the public-bundle endpoint inventory.

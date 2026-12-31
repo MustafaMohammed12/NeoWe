@@ -32,14 +32,14 @@ struct LoginView: View {
                         Text(accountType == "internet"
                              ? "رقم الخدمة: رقم الأرضي المشترك عليه الإنترنت بكود المحافظة"
                              : accountType == "landline"
-                             ? "رقم الخدمة: رقم الخط الأرضي بكود المحافظة — الدخول من بوابة WE الرسمية"
-                             : "رقم الخدمة: رقم موبايل WE (015...) — الدخول من بوابة WE الرسمية")
+                             ? "رقم الخدمة: رقم الخط الأرضي بكود المحافظة"
+                             : "رقم الخدمة: رقم موبايل WE (015...)")
                             .font(.caption).foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
-                        TextField(accountType == "mobile" ? "رقم موبايل WE" : "رقم التليفون الأرضي (بكود المحافظة)", text: $landline)
+                        TextField("رقم الخدمة", text: $landline)
                             .keyboardType(.phonePad).textContentType(.telephoneNumber)
                             .padding().glassCard(radius: 16)
-                        SecureField("كلمة سر حساب my.te.eg", text: $password)
+                        SecureField("كلمة المرور", text: $password)
                             .textContentType(.password)
                             .padding().glassCard(radius: 16)
                         if let data = store.captchaImage, let img = UIImage(data: data) {
@@ -57,34 +57,41 @@ struct LoginView: View {
                             Text(err).font(.subheadline).foregroundStyle(.red).multilineTextAlignment(.center)
                         }
                         Button {
-                            if accountType != "internet" {
-                                // Landline/mobile accounts live on WE's official
-                                // portal; NeoWe's native protocol is home-internet.
-                                officialPage = accountType == "landline"
-                                    ? OfficialLoginPage(id: "landline", title: "دخول الخط الأرضي — WE الرسمي", url: "https://billing.te.eg/ar-EG/Login")
-                                    : OfficialLoginPage(id: "mobile", title: "دخول الموبايل — WE الرسمي", url: "https://my.te.eg/")
-                            } else {
-                                Task {
-                                    if store.captchaImage != nil { await store.submitCaptcha(code: captchaCode) }
-                                    else { await store.login(landline: landline, password: password, remember: remember) }
-                                }
+                            Task {
+                                if store.captchaImage != nil { await store.submitCaptcha(code: captchaCode) }
+                                else { await store.login(landline: landline, password: password, remember: remember, accountType: accountType) }
                             }
                         } label: {
                             HStack {
                                 if store.isLoading { ProgressView() }
-                                Text(store.captchaImage != nil ? "تأكيد الدخول" : "تسجيل الدخول").bold()
+                                Text(store.captchaImage != nil ? "تأكيد" : "دخول").bold()
                             }.frame(maxWidth: .infinity).padding()
                         }
                         .buttonStyle(.borderedProminent).tint(.purple)
-                        .disabled(store.isLoading || (accountType == "internet" && (landline.isEmpty || password.isEmpty)))
+                        .disabled(store.isLoading || landline.isEmpty || password.isEmpty)
                         HStack(spacing: 18) {
                             Button("نسيت كلمة السر؟") {
                                 officialPage = OfficialLoginPage(id: "forgot", title: "استعادة كلمة السر — WE الرسمي", url: "https://my.te.eg/user/reset-password")
                             }
-                            Button("إنشاء حساب") {
+                            Button("تسجيل") {
                                 officialPage = OfficialLoginPage(id: "signup", title: "إنشاء حساب — WE الرسمي", url: "https://my.te.eg/user/signup")
                             }
                         }.font(.subheadline)
+                        VStack(spacing: 8) {
+                            Text("الدخول عن طريق حساب شخصي").font(.caption).foregroundStyle(.secondary)
+                            HStack(spacing: 14) {
+                                ForEach(["Facebook", "Google", "Huawei", "Apple"], id: \.self) { name in
+                                    Button(name) {
+                                        officialPage = OfficialLoginPage(id: "social", title: "الدخول بحساب شخصي — WE الرسمي", url: "https://my.te.eg/")
+                                    }.font(.caption.bold())
+                                }
+                            }
+                        }
+                        Button("الدخول من بوابة WE الرسمية بدل كده") {
+                            officialPage = accountType == "landline"
+                                ? OfficialLoginPage(id: "landline", title: "دخول الخط الأرضي — WE الرسمي", url: "https://billing.te.eg/ar-EG/Login")
+                                : OfficialLoginPage(id: "portal", title: "بوابة WE الرسمية", url: "https://my.te.eg/")
+                        }.font(.caption)
                         Text("إنشاء الحساب واستعادة كلمة السر بيتموا برمز تحقق SMS على رقم الموبايل المسجل في التعاقد، على صفحة WE الرسمية. الدخول بحسابات التواصل (Facebook/Google/Apple) متاح هناك برضه.")
                             .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         Toggle("افتكر تسجيل الدخول (Keychain)", isOn: $remember)

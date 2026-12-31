@@ -11,6 +11,7 @@ enum ServiceAction {
     case officialWeb(String)   // opened in-app, labelled official
     case call(String)
     case info(String)          // Arabic explanation sheet
+    case native(String)        // native NeoWe flow on official portal endpoints
 }
 
 struct WEService: Identifiable {
@@ -36,16 +37,21 @@ enum WECatalog {
 
     static let services: [WEService] = [
         // Home internet transactions (official portal flow)
-        .init(id: "early-renew", title: "التجديد المبكر", subtitle: "جدّد باقتك قبل معادها من بوابة WE الرسمية", icon: "arrow.triangle.2.circlepath", group: "الإنترنت المنزلي", action: .officialWeb(portal), badge: "رسمي"),
-        .init(id: "change-plan", title: "تغيير الباقة", subtitle: "ترقية أو تخفيض باقة WE Space", icon: "arrow.up.arrow.down.circle.fill", group: "الإنترنت المنزلي", action: .officialWeb(portal), badge: "رسمي"),
+        .init(id: "early-renew", title: "التجديد المبكر", subtitle: "جدّد باقتك قبل معادها بنفس خطوات MyWE", icon: "arrow.triangle.2.circlepath", group: "الإنترنت المنزلي", action: .native("early-renew")),
+        .init(id: "change-plan", title: "تغيير الباقة", subtitle: "ترقية أو تخفيض باقة WE Space", icon: "arrow.up.arrow.down.circle.fill", group: "الإنترنت المنزلي", action: .native("change-plan")),
         .init(id: "addons", title: "الباقات الإضافية", subtitle: "إكسترا 20/50/100 جيجا وGiga Tank", icon: "plus.circle.fill", group: "الإنترنت المنزلي", action: .info("addons")),
         .init(id: "gaming", title: "باقات الألعاب", subtitle: "PlayStation وGAME ON من غير ما تاكل من باقتك", icon: "gamecontroller.fill", group: "الإنترنت المنزلي", action: .info("gaming")),
         .init(id: "salefny", title: "سلفني إنترنت", subtitle: "5 جيجا بـ10 جنيه ليومين لو الخط وقف لعدم السداد", icon: "bolt.fill", group: "الإنترنت المنزلي", action: .info("salefny")),
         .init(id: "plan-catalog", title: "كل باقات WE Space", subtitle: "السرعات والسعات والأسعار الرسمية", icon: "list.bullet.rectangle.fill", group: "الإنترنت المنزلي", action: .info("catalog")),
         .init(id: "router", title: "الراوتر والواي فاي", subtitle: "فحص سريع وحل مشاكل الاتصال في البيت", icon: "wifi.router.fill", group: "الإنترنت المنزلي", action: .info("router")),
+        .init(id: "usage-history", title: "سجل الاستهلاك", subtitle: "استهلاكك اليومي والشهري من WE", icon: "chart.bar.fill", group: "الإنترنت المنزلي", action: .native("usage-history")),
+        .init(id: "buy-addon", title: "شراء باقة إضافية", subtitle: "اشتري إكسترا من رصيدك بنفس خطوات MyWE", icon: "cart.fill", group: "الإنترنت المنزلي", action: .native("buy-addon")),
         // Bills & recharge
-        .init(id: "pay-bill", title: "دفع فاتورة / شحن رصيد", subtitle: "بطاقة بنكية على صفحة WE الرسمية", icon: "creditcard.fill", group: "الشحن والفواتير", action: .officialWeb(portal), badge: "رسمي"),
-        .init(id: "pay-others", title: "الدفع لحد تاني", subtitle: "اشحن أو ادفع لخط غيرك من البوابة الرسمية", icon: "person.2.fill", group: "الشحن والفواتير", action: .officialWeb(portal), badge: "رسمي"),
+        .init(id: "invoices", title: "الفواتير والمستحقات", subtitle: "فواتيرك والمبالغ المستحقة على حسابك", icon: "doc.text.fill", group: "الشحن والفواتير", action: .native("invoices")),
+        .init(id: "voucher", title: "شحن بكارت", subtitle: "اشحن كارت WE على خطك من هنا", icon: "creditcard.fill", group: "الشحن والفواتير", action: .native("voucher")),
+        .init(id: "logs", title: "سجل الشحن والدفع", subtitle: "آخر عمليات الشحن والدفع والتحويل", icon: "clock.arrow.circlepath", group: "الشحن والفواتير", action: .native("logs")),
+        .init(id: "pay-others", title: "الدفع لحد تاني", subtitle: "اتحقق من رقمه واعرض عروضه وادفعله", icon: "person.2.fill", group: "الشحن والفواتير", action: .native("pay-others")),
+        .init(id: "promise", title: "وعد بالدفع", subtitle: "طلب إمهال سداد لو الفاتورة واقفة", icon: "hand.raised.fill", group: "الشحن والفواتير", action: .native("promise")),
         .init(id: "recharge-calc", title: "حاسبة الشحن بالضريبة", subtitle: "اعرف تشحن كام بالظبط عشان التجديد يعدي", icon: "calculator.fill", group: "الشحن والفواتير", action: .info("calc")),
         .init(id: "landline", title: "الخط الأرضي وباقاته", subtitle: "WE أرضي، إكسترا دقائق، تجديد وتغيير", icon: "phone.fill", group: "الشحن والفواتير", action: .officialWeb(fixedVoiceFAQ), badge: "رسمي"),
         .init(id: "we-pay", title: "WE Pay", subtitle: "المحفظة: تحويل، فواتير، كاش إن/آوت — 565", icon: "wallet.pass.fill", group: "الشحن والفواتير", action: .officialWeb(wePay), badge: "رسمي"),
@@ -54,18 +60,21 @@ enum WECatalog {
         .init(id: "mobile-plans", title: "باقات الموبايل", subtitle: "Control وNitro وWE Gold من الموقع الرسمي", icon: "iphone", group: "الموبايل", action: .officialWeb(mobileFAQ), badge: "رسمي"),
         .init(id: "we-air", title: "WE Air", subtitle: "إنترنت هوائي 4G/5G: باقات وتجديد وإضافات", icon: "antenna.radiowaves.left.and.right", group: "الموبايل", action: .officialWeb("https://te.eg/en/personal/we-air-prepaid"), badge: "رسمي"),
         // Rewards & offers
-        .init(id: "we-bonus", title: "WE Bonus", subtitle: "نقطك وقيمتها واستبدالها عند الشركاء", icon: "star.circle.fill", group: "المكافآت والعروض", action: .officialWeb(weBonus), badge: "رسمي"),
+        .init(id: "we-bonus", title: "WE Bonus", subtitle: "نقطك وقيمتها واستبدالها عند الشركاء", icon: "star.circle.fill", group: "المكافآت والعروض", action: .native("bonus")),
         .init(id: "bonus-deals", title: "Bonus Deals", subtitle: "خصومات مطاعم وإلكترونيات وغيرها", icon: "tag.fill", group: "المكافآت والعروض", action: .officialWeb(weBonus), badge: "رسمي"),
+        .init(id: "news", title: "جديد WE والعروض", subtitle: "أحدث عروض وأخبار WE من حسابك", icon: "newspaper.fill", group: "المكافآت والعروض", action: .native("news")),
         // Support
         .init(id: "fault", title: "الإبلاغ عن عطل", subtitle: "إنترنت فاصل أو بطيء أو حرارة الأرضي", icon: "wrench.and.screwdriver.fill", group: "الدعم", action: .info("fault")),
-        .init(id: "complaint", title: "طلب أو شكوى", subtitle: "من بوابة WE الرسمية أو الإيميل", icon: "envelope.fill", group: "الدعم", action: .officialWeb(portal), badge: "رسمي"),
+        .init(id: "complaint", title: "بلاغ / طلب خدمة", subtitle: "ابعت بلاغك لـ WE من هنا", icon: "envelope.fill", group: "الدعم", action: .native("ticket")),
+        .init(id: "appointment", title: "حجز موعد في فرع", subtitle: "مواعيدك وفروع WE", icon: "calendar.badge.clock", group: "الدعم", action: .native("appointment")),
+        .init(id: "stores", title: "فروع WE", subtitle: "دوّر على أقرب فرع", icon: "mappin.circle.fill", group: "الدعم", action: .native("stores")),
         .init(id: "chat", title: "شات خدمة العملاء", subtitle: "محادثة رسمية من موقع WE", icon: "bubble.left.and.bubble.right.fill", group: "الدعم", action: .officialWeb("https://www.te.eg/"), badge: "رسمي"),
         .init(id: "call111", title: "خدمة العملاء 111", subtitle: "من خط WE أو الأرضي", icon: "phone.circle.fill", group: "الدعم", action: .call("tel://111")),
         .init(id: "call19777", title: "الدعم الفني 19777", subtitle: "إنترنت منزلي وأعطال", icon: "headphones", group: "الدعم", action: .call("tel://19777")),
         .init(id: "call-other", title: "من شبكة تانية", subtitle: "01555000111", icon: "phone.arrow.up.right.fill", group: "الدعم", action: .call("tel://01555000111")),
         .init(id: "ntra", title: "تصعيد للجهاز القومي 155", subtitle: "لو الشكوى ما اتحلتش مع WE", icon: "building.columns.fill", group: "الدعم", action: .call("tel://155")),
         // Account
-        .init(id: "multi-line", title: "إدارة أكتر من خط", subtitle: "أرضي وإنترنت وموبايل في حساب واحد", icon: "rectangle.stack.fill", group: "حسابي", action: .info("multiline")),
+        .init(id: "multi-line", title: "خطوطي المرتبطة", subtitle: "أرضي وإنترنت وموبايل في حساب واحد", icon: "rectangle.stack.fill", group: "حسابي", action: .native("lines")),
         .init(id: "delete-account", title: "حذف حساب MyWE", subtitle: "الخطوات الرسمية من WE", icon: "trash.fill", group: "حسابي", action: .officialWeb(deleteAccount), badge: "رسمي"),
     ]
 
@@ -191,6 +200,8 @@ struct ServicesView: View {
             Link(destination: URL(string: url)!) { rowLabel(s) }
         case .info(let key):
             Button { infoKey = key } label: { rowLabel(s) }
+        case .native(let kind):
+            NavigationLink { PortalServiceView(kind: kind) } label: { rowLabel(s) }
         }
     }
     private func rowLabel(_ s: WEService) -> some View {
