@@ -411,8 +411,7 @@ struct PortalServiceView: View {
         }
         confirm = ConfirmAction(
             title: title,
-            body: "\(row.title)\(row.value.isEmpty ? "" : " — \(row.value)")
-التنفيذ على WE وهيتخصم من رصيدك/وسيلة دفعك حسب سعرها الرسمي شامل الضريبة.",
+            body: "\(row.title)\(row.value.isEmpty ? "" : " — \(row.value)")\nالتنفيذ على WE وهيتخصم من رصيدك/وسيلة دفعك حسب سعرها الرسمي شامل الضريبة.",
             path: path, payload: basePayload(extra: extra))
     }
 
