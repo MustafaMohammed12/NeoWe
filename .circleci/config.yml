@@ -1,0 +1,29 @@
+version: 2.1
+jobs:
+  build-unsigned-ipa:
+    macos:
+      xcode: 27.3.0
+    resource_class: m4pro.medium
+    steps:
+      - checkout
+      - run:
+          name: Build unsigned IPA
+          command: bash scripts/build-ipa.sh
+          no_output_timeout: 30m
+      - run:
+          name: Simulator screenshots (light + dark, all screens)
+          command: bash scripts/screenshots.sh
+          no_output_timeout: 30m
+      - store_artifacts:
+          path: NeoWe.ipa
+          destination: NeoWe-unsigned-ipa
+      - store_artifacts:
+          path: screenshots
+          destination: screenshots
+workflows:
+  build:
+    jobs:
+      - build-unsigned-ipa:
+          filters:
+            branches:
+              only: [main]
