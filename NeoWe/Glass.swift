@@ -1,38 +1,9 @@
 import SwiftUI
 
-/// REAL native Liquid Glass (iOS 26+ deployment target — Mustafa's iPhone
-/// runs iOS 27). No hand-rolled blur/gradient/shine anywhere: every card and
-/// control uses Apple's own glassEffect / glass button styles, the tab bar
-/// and navigation/search are the system ones.
-struct GlassCard: ViewModifier {
-    var radius: CGFloat = 24
-    var interactive: Bool = false
-    func body(content: Content) -> some View {
-        content.glassEffect(interactive ? .regular.interactive() : .regular,
-                            in: RoundedRectangle(cornerRadius: radius))
-    }
-}
-extension View {
-    func glassCard(radius: CGFloat = 24, interactive: Bool = false) -> some View {
-        modifier(GlassCard(radius: radius, interactive: interactive))
-    }
-}
-
-/// Clean system background with a whisper of WE purple so the glass has
-/// something real to refract — no pastel blobs, no blur circles.
-struct AuroraBackground: View {
-    @Environment(\.colorScheme) private var scheme
-    var body: some View {
-        ZStack {
-            Color(.systemBackground).ignoresSafeArea()
-            LinearGradient(
-                colors: [Color.purple.opacity(scheme == .dark ? 0.22 : 0.10), .clear],
-                startPoint: .top, endPoint: .center)
-                .ignoresSafeArea()
-        }
-    }
-}
-
+/// Native everything: Liquid Glass comes from iOS 26 itself — system
+/// TabView/tab bar, toolbars, navigation, searchable, List/Form, and
+/// .glass/.glassProminent button styles. No custom cards, bars, blur,
+/// gradients or shine are drawn by NeoWe.
 struct UsageRing: View {
     var fraction: Double
     var remainGB: Double

@@ -1,109 +1,106 @@
 import SwiftUI
 import LocalAuthentication
 
-// MARK: Login
+// Native SwiftUI throughout: NavigationStack, List/Form/Section, native
+// pickers/toggles, sheets, searchable, refreshable, SF Symbols, Dynamic
+// Type. Liquid Glass comes from the system (tab bar, toolbars, glass
+// button styles) — no custom cards/bars mimicking system UI.
+
+// MARK: Login (official MyWE form & substance, native components)
 struct LoginView: View {
     @EnvironmentObject var store: Store
     @State private var landline = ""
     @State private var password = ""
     @State private var captchaCode = ""
-    @State private var remember = false // default OFF: session only, nothing saved
-    // Official MyWE account types: home internet / landline / mobile.
-    @State private var accountType = "internet" // internet | landline | mobile
+    @State private var remember = false
+    @State private var accountType = "internet"
     @State private var officialPage: OfficialLoginPage?
     private struct OfficialLoginPage: Identifiable { let id: String; let title: String; let url: String }
     var body: some View {
-        ZStack {
-            AuroraBackground()
-            ScrollView {
-                VStack(spacing: 20) {
+        NavigationStack {
+            Form {
+                Section {
                     VStack(spacing: 6) {
-                        Image(systemName: "wifi.circle.fill").font(.system(size: 64)).foregroundStyle(.purple)
+                        Image(systemName: "wifi.circle.fill").font(.system(size: 56)).foregroundStyle(.purple)
                         Text("NeoWe").font(.largeTitle.bold())
                         Text("برنامجك الشخصي لمتابعة خطك — غير رسمي، مش تابع لـ WE")
                             .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    }.padding(.top, 40)
-                    VStack(spacing: 14) {
-                        Picker("نوع الحساب", selection: $accountType) {
-                            Text("إنترنت منزلي").tag("internet")
-                            Text("خط أرضي").tag("landline")
-                            Text("موبايل").tag("mobile")
-                        }.pickerStyle(.segmented)
-                        Text(accountType == "internet"
-                             ? "رقم الخدمة: رقم الأرضي المشترك عليه الإنترنت بكود المحافظة"
-                             : accountType == "landline"
-                             ? "رقم الخدمة: رقم الخط الأرضي بكود المحافظة"
-                             : "رقم الخدمة: رقم موبايل WE (015...)")
-                            .font(.caption).foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                        TextField("رقم الخدمة", text: $landline)
-                            .keyboardType(.phonePad).textContentType(.telephoneNumber)
-                            .padding().glassCard(radius: 16)
-                        SecureField("كلمة المرور", text: $password)
-                            .textContentType(.password)
-                            .padding().glassCard(radius: 16)
-                        if let data = store.captchaImage, let img = UIImage(data: data) {
-                            VStack(spacing: 10) {
-                                Text("WE طلبت رمز التحقق — اكتبه بنفسك").font(.subheadline.bold())
-                                Image(uiImage: img).resizable().scaledToFit()
-                                    .frame(height: 70).clipShape(RoundedRectangle(cornerRadius: 12))
-                                TextField("رمز التحقق", text: $captchaCode)
-                                    .multilineTextAlignment(.center).autocorrectionDisabled()
-                                    .textInputAutocapitalization(.never)
-                                    .padding().glassCard(radius: 16)
-                            }
+                    }.frame(maxWidth: .infinity).listRowBackground(Color.clear)
+                }
+                Section {
+                    Picker("نوع الحساب", selection: $accountType) {
+                        Text("إنترنت منزلي").tag("internet")
+                        Text("خط أرضي").tag("landline")
+                        Text("موبايل").tag("mobile")
+                    }.pickerStyle(.segmented)
+                    TextField("رقم الخدمة", text: $landline)
+                        .keyboardType(.phonePad).textContentType(.telephoneNumber)
+                    SecureField("كلمة المرور", text: $password).textContentType(.password)
+                    if let data = store.captchaImage, let img = UIImage(data: data) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("WE طلبت رمز التحقق — اكتبه بنفسك", systemImage: "lock.shield")
+                                .font(.subheadline.bold())
+                            Image(uiImage: img).resizable().scaledToFit()
+                                .frame(height: 70).clipShape(RoundedRectangle(cornerRadius: 12))
+                            TextField("رمز التحقق", text: $captchaCode)
+                                .autocorrectionDisabled().textInputAutocapitalization(.never)
                         }
-                        if let err = store.errorMessage {
-                            Text(err).font(.subheadline).foregroundStyle(.red).multilineTextAlignment(.center)
+                    }
+                    if let err = store.errorMessage {
+                        Label(err, systemImage: "exclamationmark.triangle.fill")
+                            .font(.subheadline).foregroundStyle(.red)
+                    }
+                    Button {
+                        Task {
+                            if store.captchaImage != nil { await store.submitCaptcha(code: captchaCode) }
+                            else { await store.login(landline: landline, password: password, remember: remember, accountType: accountType) }
                         }
-                        Button {
-                            Task {
-                                if store.captchaImage != nil { await store.submitCaptcha(code: captchaCode) }
-                                else { await store.login(landline: landline, password: password, remember: remember, accountType: accountType) }
-                            }
-                        } label: {
-                            HStack {
-                                if store.isLoading { ProgressView() }
-                                Text(store.captchaImage != nil ? "تأكيد" : "دخول").bold()
-                            }.frame(maxWidth: .infinity).padding()
+                    } label: {
+                        HStack {
+                            if store.isLoading { ProgressView() }
+                            Text(store.captchaImage != nil ? "تأكيد" : "دخول").bold()
+                        }.frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glassProminent).tint(.purple)
+                    .disabled(store.isLoading || landline.isEmpty || password.isEmpty)
+                    Toggle("افتكر تسجيل الدخول (Keychain)", isOn: $remember)
+                    if store.hasRememberedLogin && store.captchaImage == nil && accountType == "internet" {
+                        Button { unlockRemembered() } label: {
+                            Label("دخول بالبيانات المحفوظة", systemImage: "faceid")
                         }
-                        .buttonStyle(.glassProminent).tint(.purple)
-                        .disabled(store.isLoading || landline.isEmpty || password.isEmpty)
-                        HStack(spacing: 18) {
-                            Button("نسيت كلمة السر؟") {
-                                officialPage = OfficialLoginPage(id: "forgot", title: "استعادة كلمة السر — WE الرسمي", url: "https://my.te.eg/user/reset-password")
-                            }
-                            Button("تسجيل") {
-                                officialPage = OfficialLoginPage(id: "signup", title: "إنشاء حساب — WE الرسمي", url: "https://my.te.eg/user/signup")
-                            }
-                        }.font(.subheadline)
-                        VStack(spacing: 8) {
-                            Text("الدخول عن طريق حساب شخصي").font(.caption).foregroundStyle(.secondary)
-                            HStack(spacing: 14) {
-                                ForEach(["Facebook", "Google", "Huawei", "Apple"], id: \.self) { name in
-                                    Button(name) {
-                                        officialPage = OfficialLoginPage(id: "social", title: "الدخول بحساب شخصي — WE الرسمي", url: "https://my.te.eg/")
-                                    }.font(.caption.bold())
-                                }
-                            }
+                    }
+                } footer: {
+                    Text(accountType == "mobile"
+                         ? "رقم الخدمة: رقم موبايل WE (015...)"
+                         : "رقم الخدمة: رقم الأرضي بكود المحافظة")
+                }
+                Section("حساب WE الرسمي") {
+                    Button("نسيت كلمة السر؟") {
+                        officialPage = .init(id: "forgot", title: "استعادة كلمة السر — WE الرسمي", url: "https://my.te.eg/user/reset-password")
+                    }
+                    Button("تسجيل حساب جديد") {
+                        officialPage = .init(id: "signup", title: "إنشاء حساب — WE الرسمي", url: "https://my.te.eg/user/signup")
+                    }
+                    ForEach(["Facebook", "Google", "Huawei", "Apple"], id: \.self) { name in
+                        Button("الدخول عن طريق \(name)") {
+                            officialPage = .init(id: "social", title: "الدخول بحساب شخصي — WE الرسمي", url: "https://my.te.eg/")
                         }
-                        Button("الدخول من بوابة WE الرسمية بدل كده") {
-                            officialPage = accountType == "landline"
-                                ? OfficialLoginPage(id: "landline", title: "دخول الخط الأرضي — WE الرسمي", url: "https://billing.te.eg/ar-EG/Login")
-                                : OfficialLoginPage(id: "portal", title: "بوابة WE الرسمية", url: "https://my.te.eg/")
-                        }.font(.caption)
-                        Text("إنشاء الحساب واستعادة كلمة السر بيتموا برمز تحقق SMS على رقم الموبايل المسجل في التعاقد، على صفحة WE الرسمية. الدخول بحسابات التواصل (Facebook/Google/Apple) متاح هناك برضه.")
-                            .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                        Toggle("افتكر تسجيل الدخول (Keychain)", isOn: $remember)
-                            .font(.subheadline)
-                        if store.hasRememberedLogin && store.captchaImage == nil && accountType == "internet" {
-                            Button("دخول بالبيانات المحفوظة (بصمة/وجه)") { unlockRemembered() }
-                        }
-                        Text("الخصوصية: مفيش أي بيانات بتتحفظ افتراضياً — الجلسة في الذاكرة بس وبتتمسح لما تقفل البرنامج. لو فعّلت «افتكر تسجيل الدخول» بيتحفظ رقم الأرضي وكلمة السر بس في Keychain على جهازك. مفيش تحليلات ولا تتبع ولا سيرفر وسيط؛ الاتصال بسيرفرات WE الرسمية بس.")
-                            .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    }.padding().glassCard()
-                }.padding()
+                    }
+                    Button("الدخول من بوابة WE الرسمية بدل كده") {
+                        officialPage = accountType == "landline"
+                            ? .init(id: "landline", title: "دخول الخط الأرضي — WE الرسمي", url: "https://billing.te.eg/ar-EG/Login")
+                            : .init(id: "portal", title: "بوابة WE الرسمية", url: "https://my.te.eg/")
+                    }
+                }
+                Section {
+                    Text("إنشاء الحساب واستعادة كلمة السر بيتموا برمز تحقق SMS على رقم الموبايل المسجل في التعاقد، على صفحة WE الرسمية.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("الخصوصية: مفيش أي بيانات بتتحفظ افتراضياً — الجلسة في الذاكرة بس وبتتمسح لما تقفل البرنامج. لو فعّلت «افتكر تسجيل الدخول» بيتحفظ رقم الأرضي وكلمة السر بس في Keychain على جهازك. مفيش تحليلات ولا تتبع ولا سيرفر وسيط؛ الاتصال بسيرفرات WE الرسمية بس.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
+            .navigationTitle("تسجيل الدخول")
+            .sensoryFeedback(.success, trigger: store.isLoggedIn)
         }
         .environment(\.layoutDirection, .rightToLeft)
         .sheet(item: $officialPage) { page in
@@ -112,8 +109,7 @@ struct LoginView: View {
         }
     }
     private func unlockRemembered() {
-        let ctx = LAContext()
-        var err: NSError?
+        let ctx = LAContext(); var err: NSError?
         guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) else {
             Task { await store.loginRemembered() }; return
         }
@@ -129,66 +125,46 @@ struct HomeView: View {
     @EnvironmentObject var store: Store
     var body: some View {
         NavigationStack {
-            ZStack {
-                AuroraBackground()
-                ScrollView {
-                    if let s = store.snapshot {
-                        VStack(spacing: 16) {
-                            header(s)
-                            VStack(spacing: 12) {
-                                UsageRing(fraction: s.usedFraction, remainGB: s.remainGB, totalGB: s.totalGB)
-                                HStack(spacing: 12) {
-                                    stat("المستخدم", "\(String(format: "%.1f", s.usedGB)) جيجا", "chart.bar.fill")
-                                    stat("المتبقي", "\(String(format: "%.1f", s.remainGB)) جيجا", "checkmark.circle.fill")
-                                    stat("نسبة الاستخدام", "\(Int(s.usedFraction * 100))٪", "percent")
-                                }
-                                if let daily = s.dailyAllowanceGB {
-                                    Label("حصتك اليومية لحد التجديد: \(String(format: "%.1f", daily)) جيجا/يوم",
-                                          systemImage: "calendar").font(.subheadline)
-                                }
-                            }.padding().glassCard()
-                            HStack(spacing: 12) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Label("الرصيد", systemImage: "wallet.pass.fill").font(.subheadline).foregroundStyle(.secondary)
-                                    Text(egp(s.balanceEGP)).font(.title2.bold())
-                                }.frame(maxWidth: .infinity, alignment: .leading).padding().glassCard()
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Label("التجديد", systemImage: "arrow.triangle.2.circlepath").font(.subheadline).foregroundStyle(.secondary)
-                                    Text(dateText(s.expires)).font(.headline)
-                                    if let d = s.daysLeft { Text("فاضل \(Int(d.rounded())) يوم").font(.caption).foregroundStyle(.secondary) }
-                                }.frame(maxWidth: .infinity, alignment: .leading).padding().glassCard()
-                            }
-                            Text("آخر تحديث: \(dateText(s.syncedAt))").font(.caption).foregroundStyle(.secondary)
-                        }.padding()
-                    } else {
+            List {
+                if let s = store.snapshot {
+                    Section {
                         VStack(spacing: 12) {
-                            Image(systemName: "person.crop.circle.badge.exclamationmark").font(.system(size: 44)).foregroundStyle(.purple)
-                            Text(store.errorMessage ?? "سجّل دخول بحساب WE عشان تشوف استهلاكك الحقيقي.").multilineTextAlignment(.center)
-                        }.padding().glassCard().padding()
+                            UsageRing(fraction: s.usedFraction, remainGB: s.remainGB, totalGB: s.totalGB)
+                            HStack {
+                                stat("المستخدم", "\(String(format: "%.1f", s.usedGB)) جيجا", "chart.bar.fill")
+                                stat("المتبقي", "\(String(format: "%.1f", s.remainGB)) جيجا", "checkmark.circle.fill")
+                                stat("الاستخدام", "\(Int(s.usedFraction * 100))٪", "percent")
+                            }
+                        }.frame(maxWidth: .infinity).listRowBackground(Color.clear)
+                    } header: {
+                        Text(s.ownerName.isEmpty ? "أهلاً بيك" : "أهلاً، \(s.ownerName)")
+                    } footer: {
+                        Text("\(s.offerName) • \(s.landlineMasked)")
                     }
+                    Section("خطك") {
+                        LabeledContent("الرصيد", value: egp(s.balanceEGP))
+                        LabeledContent("تاريخ التجديد", value: dateText(s.expires))
+                        if let d = s.daysLeft { LabeledContent("الأيام المتبقية", value: "\(Int(d.rounded())) يوم") }
+                        if let daily = s.dailyAllowanceGB {
+                            LabeledContent("حصتك اليومية", value: "\(String(format: "%.1f", daily)) جيجا/يوم")
+                        }
+                        if let down = s.downMbps {
+                            LabeledContent("السرعة", value: "لحد \(Int(down)) ميجا\(s.upMbps.map { " / رفع \(Int($0))" } ?? "")")
+                        }
+                        LabeledContent("آخر تحديث", value: dateText(s.syncedAt))
+                    }
+                } else {
+                    ContentUnavailableView("سجّل دخول الأول", systemImage: "person.crop.circle.badge.exclamationmark",
+                        description: Text(store.errorMessage ?? "سجّل دخول بحساب WE عشان تشوف استهلاكك الحقيقي."))
                 }
-                .refreshable { await store.refresh() }
             }
             .navigationTitle("الرئيسية")
+            .refreshable { await store.refresh() }
             .toolbar {
                 Button { Task { await store.refresh() } } label: { Image(systemName: "arrow.clockwise") }
             }
         }
         .environment(\.layoutDirection, .rightToLeft)
-    }
-    private func header(_ s: AccountSnapshot) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(s.ownerName.isEmpty ? "أهلاً بيك" : "أهلاً، \(s.ownerName)").font(.title2.bold())
-                Text("\(s.offerName) • \(s.landlineMasked)").font(.subheadline).foregroundStyle(.secondary)
-                if let down = s.downMbps {
-                    Text("سرعة لحد \(Int(down)) ميجا\(s.upMbps.map { " / رفع \(Int($0))" } ?? "")")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-            Image(systemName: "person.crop.circle.fill").font(.system(size: 40)).foregroundStyle(.purple)
-        }
     }
     private func stat(_ title: String, _ value: String, _ icon: String) -> some View {
         VStack(spacing: 4) {
@@ -204,142 +180,149 @@ struct PackagesView: View {
     @EnvironmentObject var store: Store
     var body: some View {
         NavigationStack {
-            ZStack {
-                AuroraBackground()
-                ScrollView {
-                    VStack(spacing: 14) {
-                        if let s = store.snapshot {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(s.offerName).font(.title3.bold())
-                                row("تكلفة التجديد", egp(s.renewalEGP))
-                                row("الرصيد الحالي", egp(s.balanceEGP))
-                                row("تاريخ التجديد", dateText(s.expires))
-                                if let d = s.daysLeft { row("الأيام المتبقية", "\(Int(d.rounded())) يوم") }
-                                if let down = s.downMbps { row("السرعة", "لحد \(Int(down)) ميجا") }
-                            }.frame(maxWidth: .infinity, alignment: .leading).padding().glassCard()
-                            ForEach(s.bundles) { b in
-                                VStack(alignment: .leading, spacing: 8) {
-                                    HStack {
-                                        Text(b.name).bold()
-                                        if b.isMain { Text("أساسية").font(.caption.bold()).foregroundStyle(.purple) }
-                                        Spacer()
-                                        Text("\(String(format: "%.1f", b.remainGB)) / \(String(format: "%.0f", b.totalGB)) جيجا")
-                                            .font(.subheadline)
-                                    }
-                                    ProgressView(value: b.totalGB > 0 ? b.usedGB / b.totalGB : 0).tint(.purple)
-                                    Text("مستخدم \(String(format: "%.1f", b.usedGB)) جيجا • تنتهي \(dateText(b.expires))")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }.padding().glassCard()
+            List {
+                if let s = store.snapshot {
+                    Section(s.offerName) {
+                        LabeledContent("تكلفة التجديد", value: egp(s.renewalEGP))
+                        LabeledContent("الرصيد الحالي", value: egp(s.balanceEGP))
+                        LabeledContent("تاريخ التجديد", value: dateText(s.expires))
+                        if let d = s.daysLeft { LabeledContent("الأيام المتبقية", value: "\(Int(d.rounded())) يوم") }
+                        if let down = s.downMbps { LabeledContent("السرعة", value: "لحد \(Int(down)) ميجا") }
+                    }
+                    Section("باقاتك") {
+                        ForEach(s.bundles) { b in
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text(b.name).bold()
+                                    if b.isMain { Text("أساسية").font(.caption.bold()).foregroundStyle(.purple) }
+                                    Spacer()
+                                    Text("\(String(format: "%.1f", b.remainGB)) / \(String(format: "%.0f", b.totalGB)) جيجا")
+                                        .font(.subheadline)
+                                }
+                                ProgressView(value: b.totalGB > 0 ? b.usedGB / b.totalGB : 0).tint(.purple)
+                                Text("مستخدم \(String(format: "%.1f", b.usedGB)) جيجا • تنتهي \(dateText(b.expires))")
+                                    .font(.caption).foregroundStyle(.secondary)
                             }
-                            Link(destination: URL(string: "https://my.te.eg/")!) {
-                                Label("تجديد / باقات إضافية من موقع WE الرسمي", systemImage: "safari")
-                                    .frame(maxWidth: .infinity).padding()
-                            }.buttonStyle(.glassProminent).tint(.purple)
                         }
-                    }.padding()
-                }.refreshable { await store.refresh() }
+                    }
+                    Section {
+                        NavigationLink { PortalServiceView(kind: "early-renew") } label: {
+                            Label("تجديد مبكر", systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        NavigationLink { PortalServiceView(kind: "buy-addon") } label: {
+                            Label("شراء باقة إضافية", systemImage: "cart.fill")
+                        }
+                        NavigationLink { PortalServiceView(kind: "change-plan") } label: {
+                            Label("تغيير الباقة", systemImage: "arrow.up.arrow.down.circle.fill")
+                        }
+                    }
+                } else {
+                    ContentUnavailableView("سجّل دخول الأول", systemImage: "shippingbox",
+                        description: Text("باقاتك الحقيقية هتظهر بعد تسجيل الدخول."))
+                }
             }
             .navigationTitle("الباقات")
+            .refreshable { await store.refresh() }
         }
         .environment(\.layoutDirection, .rightToLeft)
     }
-    private func row(_ k: String, _ v: String) -> some View {
-        HStack { Text(k).foregroundStyle(.secondary); Spacer(); Text(v).bold() }.font(.subheadline)
-    }
 }
 
-// MARK: Offers & News
+// MARK: Offers & News (real te.eg data only)
 struct OffersView: View {
     @EnvironmentObject var store: Store
     var body: some View {
         NavigationStack {
-            ZStack {
-                AuroraBackground()
-                ScrollView {
-                    VStack(spacing: 14) {
-                        if let updated = store.offersUpdated {
-                            Text("آخر تحديث من te.eg: \(dateText(updated))")
-                                .font(.caption).foregroundStyle(.secondary)
+            List {
+                if store.offers.isEmpty {
+                    ContentUnavailableView("مفيش عروض دلوقتي", systemImage: "gift",
+                        description: Text(store.offersError ?? "لسه بنجيب عروض WE الرسمية…"))
+                    Button("تحديث العروض") { Task { await store.refreshOffers() } }
+                        .buttonStyle(.glassProminent).tint(.purple)
+                }
+                ForEach(store.offers) { offer in
+                    Link(destination: URL(string: offer.url) ?? URL(string: "https://www.te.eg/en/personal/promotions")!) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label(offer.title, systemImage: offer.kind == "news" ? "newspaper.fill" : "gift.fill")
+                                .bold().foregroundStyle(.primary)
+                            Text(offer.summary).font(.subheadline).foregroundStyle(.secondary)
+                            Text("المصدر: te.eg").font(.caption2).foregroundStyle(.secondary)
                         }
-                        if store.offers.isEmpty {
-                            VStack(spacing: 10) {
-                                Text(store.offersError ?? "لسه بنجيب عروض WE الرسمية…").multilineTextAlignment(.center)
-                                Button("تحديث العروض") { Task { await store.refreshOffers() } }
-                                    .buttonStyle(.glassProminent).tint(.purple)
-                            }.frame(maxWidth: .infinity).padding().glassCard()
+                    }
+                    .contextMenu {
+                        if let url = URL(string: offer.url) {
+                            ShareLink(item: url) { Label("مشاركة العرض", systemImage: "square.and.arrow.up") }
+                            Link(destination: url) { Label("فتح على te.eg", systemImage: "safari") }
                         }
-                        ForEach(store.offers) { offer in
-                            Link(destination: URL(string: offer.url) ?? URL(string: "https://www.te.eg/en/personal/promotions")!) {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    HStack {
-                                        Image(systemName: offer.kind == "news" ? "newspaper.fill" : "gift.fill")
-                                            .foregroundStyle(.purple)
-                                        Text(offer.title).bold().foregroundStyle(.primary)
-                                        Spacer()
-                                        Image(systemName: "arrow.up.left").font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Text(offer.summary).font(.subheadline).foregroundStyle(.secondary)
-                                        .multilineTextAlignment(.leading)
-                                    Text("المصدر: te.eg").font(.caption2).foregroundStyle(.secondary)
-                                }.frame(maxWidth: .infinity, alignment: .leading).padding().glassCard()
-                            }
+                    }
+                    .swipeActions(edge: .trailing) {
+                        if let url = URL(string: offer.url) {
+                            ShareLink(item: url) { Label("مشاركة", systemImage: "square.and.arrow.up") }
                         }
-                    }.padding()
-                }.refreshable { await store.refreshOffers() }
+                    }
+                }
             }
             .navigationTitle("العروض والأخبار")
+            .refreshable { await store.refreshOffers() }
             .toolbar {
                 Button { Task { await store.refreshOffers() } } label: { Image(systemName: "arrow.clockwise") }
             }
+            .task { if store.offers.isEmpty { await store.refreshOffers() } }
         }
         .environment(\.layoutDirection, .rightToLeft)
-        .task { if store.offers.isEmpty { await store.refreshOffers() } }
     }
 }
 
-// MARK: Recharge / payment (official web flow only)
+// MARK: Recharge / payment
 struct RechargeView: View {
     @EnvironmentObject var store: Store
     private let amounts = [20, 50, 100, 200, 300, 500]
     @State private var selected = 100
+    @State private var confirmOfficial = false
     var body: some View {
         NavigationStack {
-            ZStack {
-                AuroraBackground()
-                ScrollView {
-                    VStack(spacing: 16) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Label("الرصيد الحالي", systemImage: "wallet.pass.fill").foregroundStyle(.secondary)
-                            Text(egp(store.snapshot?.balanceEGP)).font(.largeTitle.bold())
-                            if let renewal = store.snapshot?.renewalEGP {
-                                Text("تكلفة التجديد: \(egp(renewal))").font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding().glassCard()
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                            ForEach(amounts, id: \.self) { amount in
-                                Button { selected = amount } label: {
-                                    Text("\(amount) جنيه").bold().frame(maxWidth: .infinity).padding(.vertical, 14)
-                                }
-                                .buttonStyle(.glass)
-                                .tint(selected == amount ? .purple : .gray)
-                            }
-                        }
-                        Link(destination: URL(string: "https://my.te.eg/")!) {
-                            Label("اشحن \(selected) جنيه من موقع WE الرسمي", systemImage: "creditcard.fill")
-                                .frame(maxWidth: .infinity).padding()
-                        }.buttonStyle(.glassProminent).tint(.purple)
-                        Text("الدفع بيتم على صفحة WE الرسمية نفسها — البرنامج مبيشوفش بيانات الكارت ولا بيخزنها.")
-                            .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("طرق شحن تانية").bold()
-                            Label("فوري / مصاري / أمان / ممكن / Bee / سهل", systemImage: "storefront")
-                            Label("فروع WE", systemImage: "building.2")
-                            Label("خدمة العملاء 111 (موبايل) / 19777 (إنترنت منزلي)", systemImage: "phone")
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding().glassCard()
-                    }.padding()
+            Form {
+                Section("حسابك") {
+                    LabeledContent("الرصيد الحالي", value: egp(store.snapshot?.balanceEGP))
+                    if let renewal = store.snapshot?.renewalEGP {
+                        LabeledContent("تكلفة التجديد", value: egp(renewal))
+                    }
+                }
+                Section("مبلغ الشحن") {
+                    Picker("المبلغ", selection: $selected) {
+                        ForEach(amounts, id: \.self) { Text("\($0) جنيه").tag($0) }
+                    }.pickerStyle(.segmented)
+                    Stepper("أو حدد بنفسك: \(selected) جنيه", value: $selected, in: 10...2000, step: 10)
+                }
+                Section {
+                    NavigationLink { PortalServiceView(kind: "voucher") } label: {
+                        Label("شحن بكارت WE", systemImage: "creditcard.fill")
+                    }
+                    NavigationLink { PortalServiceView(kind: "cards") } label: {
+                        Label("كارت محفوظ / دفع تلقائي", systemImage: "creditcard.and.123")
+                    }
+                    NavigationLink { PortalServiceView(kind: "auto-recharge") } label: {
+                        Label("الشحن التلقائي", systemImage: "arrow.triangle.2.circlepath.circle.fill")
+                    }
+                    Button { confirmOfficial = true } label: {
+                        Label("اشحن \(selected) جنيه من بوابة WE الرسمية", systemImage: "safari.fill")
+                    }
+                } footer: {
+                    Text("الدفع بالكارت الجديد وApple Pay بيتم على بوابة WE الرسمية نفسها — البرنامج مبيشوفش بيانات الكارت ولا بيخزنها.")
+                }
+                Section("طرق شحن تانية") {
+                    Label("فوري / مصاري / أمان / ممكن / Bee / سهل", systemImage: "storefront")
+                    Label("فروع WE", systemImage: "building.2")
+                    Label("خدمة العملاء 111 / الدعم الفني 19777", systemImage: "phone")
                 }
             }
             .navigationTitle("الشحن والدفع")
+            .confirmationDialog("الشحن على بوابة WE الرسمية؟", isPresented: $confirmOfficial) {
+                Link("افتح بوابة WE الرسمية", destination: URL(string: "https://my.te.eg/")!)
+                Button("إلغاء", role: .cancel) {}
+            } message: {
+                Text("هتكمل دفع \(selected) جنيه على صفحة WE الرسمية.")
+            }
         }
         .environment(\.layoutDirection, .rightToLeft)
     }
@@ -349,21 +332,28 @@ struct RechargeView: View {
 struct SupportView: View {
     var body: some View {
         NavigationStack {
-            ZStack {
-                AuroraBackground()
-                ScrollView {
-                    VStack(spacing: 14) {
-                        supportLink("خدمة عملاء WE موبايل — 111", "phone.fill", "tel://111")
-                        supportLink("الدعم الفني إنترنت منزلي — 19777", "wrench.and.screwdriver.fill", "tel://19777")
-                        supportLink("الموقع الرسمي my.te.eg", "safari.fill", "https://my.te.eg/")
-                        supportLink("عروض WE الرسمية", "gift.fill", "https://www.te.eg/en/personal/promotions")
-                        supportLink("أقرب فرع WE", "mappin.circle.fill", "https://www.te.eg/en/personal/stores")
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("عن البرنامج").bold()
-                            Text("NeoWe برنامج شخصي مفتوح المصدر، غير رسمي ومش تابع لشركة WE / Telecom Egypt. بيقرا بيانات خطك من بوابة my.te.eg الرسمية بحسابك انت، على جهازك بس.")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding().glassCard()
-                    }.padding()
+            List {
+                Section("اتصل بـ WE") {
+                    supportLink("خدمة عملاء WE موبايل — 111", "phone.fill", "tel://111")
+                    supportLink("الدعم الفني إنترنت منزلي — 19777", "wrench.and.screwdriver.fill", "tel://19777")
+                    supportLink("من شبكة تانية — 01555000111", "phone.arrow.up.right.fill", "tel://01555000111")
+                    supportLink("الجهاز القومي لتنظيم الاتصالات — 155", "building.columns.fill", "tel://155")
+                }
+                Section("خدمات رسمية") {
+                    NavigationLink { PortalServiceView(kind: "ticket") } label: {
+                        Label("بلاغ / طلب خدمة", systemImage: "envelope.fill")
+                    }
+                    NavigationLink { PortalServiceView(kind: "stores") } label: {
+                        Label("فروع WE", systemImage: "mappin.circle.fill")
+                    }
+                    NavigationLink { PortalServiceView(kind: "appointment") } label: {
+                        Label("حجز موعد في فرع", systemImage: "calendar.badge.clock")
+                    }
+                    supportLink("الموقع الرسمي my.te.eg", "safari.fill", "https://my.te.eg/")
+                }
+                Section("عن البرنامج") {
+                    Text("NeoWe برنامج شخصي مفتوح المصدر، غير رسمي ومش تابع لشركة WE / Telecom Egypt. بيقرا بيانات خطك من بوابة my.te.eg الرسمية بحسابك انت، على جهازك بس.")
+                        .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("الدعم")
@@ -371,57 +361,54 @@ struct SupportView: View {
         .environment(\.layoutDirection, .rightToLeft)
     }
     private func supportLink(_ title: String, _ icon: String, _ url: String) -> some View {
-        Link(destination: URL(string: url)!) {
-            HStack {
-                Image(systemName: icon).foregroundStyle(.purple).frame(width: 32)
-                Text(title).foregroundStyle(.primary)
-                Spacer()
-                Image(systemName: "chevron.left").font(.caption).foregroundStyle(.secondary)
-            }.padding().glassCard()
-        }
+        Link(destination: URL(string: url)!) { Label(title, systemImage: icon) }
     }
 }
 
 // MARK: Account / settings
 struct AccountView: View {
     @EnvironmentObject var store: Store
+    @State private var confirmLogout = false
     var body: some View {
         NavigationStack {
-            ZStack {
-                AuroraBackground()
-                ScrollView {
-                    VStack(spacing: 14) {
-                        if let s = store.snapshot {
-                            VStack(spacing: 6) {
-                                Image(systemName: "person.crop.circle.fill").font(.system(size: 56)).foregroundStyle(.purple)
-                                Text(s.ownerName.isEmpty ? "حسابي" : s.ownerName).font(.title3.bold())
-                                Text("\(s.offerName) • \(s.landlineMasked)").font(.subheadline).foregroundStyle(.secondary)
-                            }.frame(maxWidth: .infinity).padding().glassCard()
-                        }
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("المظهر").bold()
-                            Picker("المظهر", selection: $store.appearance) {
-                                Text("النظام").tag("system")
-                                Text("فاتح").tag("light")
-                                Text("دارك").tag("dark")
-                            }.pickerStyle(.segmented)
-                            Text("تنبيه قرب نفاد الباقة عند \(Int(store.alertThreshold))٪").bold()
-                            Slider(value: $store.alertThreshold, in: 50...100, step: 5).tint(.purple)
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding().glassCard()
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("الخصوصية").bold()
-                            Text("بيانات حسابك (استهلاك/رصيد/اسم) في الذاكرة بس أثناء الجلسة ومبتتحفظش على الجهاز. الاستثناء الوحيد: لو فعّلت «افتكر تسجيل الدخول» بيتحفظ رقم الأرضي وكلمة السر في Keychain. مفيش تحليلات/تتبع/لوجز، ومفيش سيرفر وسيط — الاتصال بـ WE الرسمية بس. تسجيل الخروج بيمسح كل حاجة.")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding().glassCard()
-                        Button(role: .destructive) { store.logout() } label: {
-                            Label("تسجيل الخروج ومسح البيانات", systemImage: "rectangle.portrait.and.arrow.right")
-                                .frame(maxWidth: .infinity).padding()
-                        }.buttonStyle(.glass)
-                        Text("NeoWe — غير رسمي، مش تابع لـ WE").font(.caption).foregroundStyle(.secondary)
-                    }.padding()
+            Form {
+                if let s = store.snapshot {
+                    Section {
+                        VStack(spacing: 6) {
+                            Image(systemName: "person.crop.circle.fill").font(.system(size: 52)).foregroundStyle(.purple)
+                            Text(s.ownerName.isEmpty ? "حسابي" : s.ownerName).font(.title3.bold())
+                            Text("\(s.offerName) • \(s.landlineMasked)").font(.subheadline).foregroundStyle(.secondary)
+                        }.frame(maxWidth: .infinity).listRowBackground(Color.clear)
+                    }
+                }
+                Section("المظهر") {
+                    Picker("المظهر", selection: $store.appearance) {
+                        Text("النظام").tag("system")
+                        Text("فاتح").tag("light")
+                        Text("دارك").tag("dark")
+                    }.pickerStyle(.segmented)
+                }
+                Section("التنبيهات") {
+                    Stepper("تنبيه قرب نفاد الباقة عند \(Int(store.alertThreshold))٪",
+                            value: $store.alertThreshold, in: 50...100, step: 5)
+                }
+                Section("الخصوصية") {
+                    Text("بيانات حسابك (استهلاك/رصيد/اسم) في الذاكرة بس أثناء الجلسة ومبتتحفظش على الجهاز. الاستثناء الوحيد: لو فعّلت «افتكر تسجيل الدخول» بيتحفظ رقم الأرضي وكلمة السر في Keychain. مفيش تحليلات/تتبع/لوجز، ومفيش سيرفر وسيط — الاتصال بـ WE الرسمية بس. تسجيل الخروج بيمسح كل حاجة.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                Section {
+                    Button(role: .destructive) { confirmLogout = true } label: {
+                        Label("تسجيل الخروج ومسح البيانات", systemImage: "rectangle.portrait.and.arrow.right")
+                    }
+                } footer: {
+                    Text("NeoWe — غير رسمي، مش تابع لـ WE")
                 }
             }
             .navigationTitle("حسابي")
+            .confirmationDialog("تسجيل الخروج ومسح كل البيانات؟", isPresented: $confirmLogout) {
+                Button("تسجيل الخروج", role: .destructive) { store.logout() }
+                Button("إلغاء", role: .cancel) {}
+            }
         }
         .environment(\.layoutDirection, .rightToLeft)
     }

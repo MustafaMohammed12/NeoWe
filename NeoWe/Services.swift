@@ -145,23 +145,19 @@ struct ServicesView: View {
     }
     var body: some View {
         NavigationStack {
-            ZStack {
-                AuroraBackground()
-                ScrollView {
-                    GlassEffectContainer(spacing: 16) { VStack(spacing: 16) {
-                        if let s = store.snapshot { forecastCard(s) }
-                        ForEach(WECatalog.groups, id: \.self) { group in
-                            let items = filtered.filter { $0.group == group }
-                            if !items.isEmpty {
-                                VStack(alignment: .leading, spacing: 10) {
-                                    Text(group).font(.headline)
-                                    ForEach(items) { serviceRow($0) }
-                                }
-                            }
-                        }
-                        Text("الخدمات اللي عليها «رسمي» بتفتح صفحة WE الرسمية جوه البرنامج، وتسجيل الدخول والدفع هناك على سيرفرات WE بس.")
-                            .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    } }.padding()
+            List {
+                if let s = store.snapshot {
+                    Section("توقع استهلاكك") { forecastRows(s) }
+                }
+                ForEach(WECatalog.groups, id: \.self) { group in
+                    let items = filtered.filter { $0.group == group }
+                    if !items.isEmpty {
+                        Section(group) { ForEach(items) { serviceRow($0) } }
+                    }
+                }
+                Section {
+                    Text("الخدمات اللي عليها «رسمي» بتفتح صفحة WE الرسمية جوه البرنامج، وتسجيل الدخول والدفع هناك على سيرفرات WE بس.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("خدمات WE")
@@ -190,11 +186,10 @@ struct ServicesView: View {
     }
     private func rowLabel(_ s: WEService) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: s.icon).foregroundStyle(.purple).frame(width: 34)
-                .font(.system(size: 20))
+            Image(systemName: s.icon).foregroundStyle(.purple).frame(width: 30)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(s.title).bold().foregroundStyle(.primary)
+                    Text(s.title).foregroundStyle(.primary)
                     if let b = s.badge {
                         Text(b).font(.caption2.bold()).foregroundStyle(.white)
                             .padding(.horizontal, 6).padding(.vertical, 2)
@@ -202,18 +197,12 @@ struct ServicesView: View {
                     }
                 }
                 Text(s.subtitle).font(.caption).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.leading)
             }
-            Spacer()
-            Image(systemName: "chevron.left").font(.caption).foregroundStyle(.secondary)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding().glassCard()
     }
 
-    private func forecastCard(_ s: AccountSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("توقع استهلاكك", systemImage: "chart.line.uptrend.xyaxis").bold()
+    private func forecastRows(_ s: AccountSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
             if let daily = s.dailyAllowanceGB {
                 Text("متبقي \(String(format: "%.1f", s.remainGB)) جيجا — حصتك \(String(format: "%.1f", daily)) جيجا/يوم لحد التجديد.")
                     .font(.subheadline)
@@ -232,7 +221,6 @@ struct ServicesView: View {
                     .font(.subheadline).foregroundStyle(.secondary)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading).padding().glassCard()
     }
 }
 
@@ -242,10 +230,7 @@ struct ServiceInfoView: View {
     let key: String
     var body: some View {
         NavigationStack {
-            ZStack {
-                AuroraBackground()
-                ScrollView { content.padding() }
-            }
+            List { content }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
         }
@@ -262,7 +247,7 @@ struct ServiceInfoView: View {
         }
     }
     @ViewBuilder private var content: some View {
-        VStack(spacing: 14) {
+        Group {
             switch key {
             case "codes": priceList(WECatalog.mobileCodes, note: "الأكواد دي بتتطلب من خط WE موبايل نفسه في تطبيق التليفون.")
             case "router":
@@ -276,14 +261,15 @@ struct ServiceInfoView: View {
             default:
                 textCard("الخدمة دي على قنوات WE الرسمية.")
             }
-            NavigationLink { OfficialPageView(title: "بوابة WE الرسمية", urlString: WECatalog.portal) } label: {
-                Label("افتح بوابة WE الرسمية", systemImage: "safari.fill")
-                    .frame(maxWidth: .infinity).padding()
-            }.buttonStyle(.glassProminent).tint(.purple)
+            Section {
+                NavigationLink { OfficialPageView(title: "بوابة WE الرسمية", urlString: WECatalog.portal) } label: {
+                    Label("افتح بوابة WE الرسمية", systemImage: "safari.fill")
+                }
+            }
         }
     }
     private var calcCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        Section("حاسبة الشحن بالضريبة") { VStack(alignment: .leading, spacing: 8) {
             if let s = store.snapshot, let renewal = s.renewalEGP {
                 let bal = s.balanceEGP ?? 0
                 Text("تكلفة التجديد: \(egp(renewal))").bold()
@@ -296,24 +282,14 @@ struct ServiceInfoView: View {
             } else {
                 Text("سجّل دخول عشان نحسب على باقتك ورصيدك الحقيقيين.").font(.subheadline)
             }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding().glassCard()
+        } }
     }
     private func priceList(_ rows: [(String, String)], note: String) -> some View {
-        VStack(spacing: 10) {
-            ForEach(rows, id: \.0) { r in
-                HStack {
-                    Text(r.0).bold()
-                    Spacer()
-                    Text(r.1).font(.subheadline).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.trailing)
-                }.padding().glassCard()
-            }
-            Text(note).font(.caption).foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-        }
+        Section {
+            ForEach(rows, id: \.0) { r in LabeledContent(r.0, value: r.1) }
+        } footer: { Text(note) }
     }
     private func textCard(_ text: String) -> some View {
-        Text(text).font(.subheadline)
-            .frame(maxWidth: .infinity, alignment: .leading).padding().glassCard()
+        Section { Text(text).font(.subheadline) }
     }
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: - Official portal services, native NeoWe interface
 // Endpoints discovered 31 Dec 2026 in the PUBLIC my.te.eg web bundle
@@ -93,6 +94,7 @@ struct PortalServiceView: View {
     @State private var headline: String?
     @State private var input1 = ""   // voucher / other number / city query
     @State private var input2 = ""   // amount / note
+    @State private var appointmentDate = Date().addingTimeInterval(86400)
     @State private var confirm: ConfirmAction?
     private struct ConfirmAction: Identifiable {
         let id = UUID(); let title: String; let body: String
@@ -136,24 +138,23 @@ struct PortalServiceView: View {
     }
 
     var body: some View {
-        ZStack {
-            AuroraBackground()
-            ScrollView {
-                GlassEffectContainer(spacing: 14) { VStack(spacing: 14) {
-                    if let headline {
-                        Text(headline).font(.title2.bold())
-                            .frame(maxWidth: .infinity, alignment: .leading).padding().glassCard()
-                    }
-                    form
-                    if loading { ProgressView() }
-                    if let message {
-                        Text(message).font(.subheadline).multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity).padding().glassCard()
-                    }
+        Form {
+            if let headline {
+                Section { Text(headline).font(.title2.bold()) }
+            }
+            form
+            if loading {
+                Section { HStack { ProgressView(); Text("بنتصل بـ WE…") } }
+            }
+            if let message {
+                Section { Text(message).font(.subheadline) }
+            }
+            if !rows.isEmpty {
+                Section("من حسابك على WE") {
                     ForEach(rows) { row in
                         HStack(spacing: 10) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(row.title).bold()
+                                Text(row.title)
                                 if !row.subtitle.isEmpty {
                                     Text(row.subtitle).font(.caption).foregroundStyle(.secondary)
                                 }
@@ -164,37 +165,49 @@ struct PortalServiceView: View {
                                 Button("اختيار") { confirmPlan(row) }
                                     .buttonStyle(.glassProminent).tint(.purple)
                             }
-                        } }.padding().glassCard()
+                        }
+                        .contextMenu {
+                            Button { UIPasteboard.general.string = "\(row.title) \(row.value)" } label: {
+                                Label("نسخ", systemImage: "doc.on.doc")
+                            }
+                        }
                     }
-                    NavigationLink {
-                        OfficialPageView(title: "بوابة WE الرسمية", urlString: WECatalog.portal)
-                    } label: {
-                        Label("نفس الخدمة على بوابة WE الرسمية", systemImage: "safari.fill")
-                            .frame(maxWidth: .infinity).padding()
-                    }.buttonStyle(.glass).tint(.purple)
-                    Text("الخدمة دي بتتنفذ على سيرفرات WE الرسمية بحسابك، وواجهتها هنا بنفس خطوات MyWE. لو WE رفضت الطلب هنعرض رسالتها زي ما هي.")
-                        .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                }.padding()
+                }
             }
-            .refreshable { await load() }
+            Section {
+                NavigationLink {
+                    OfficialPageView(title: "بوابة WE الرسمية", urlString: WECatalog.portal)
+                } label: {
+                    Label("نفس الخدمة على بوابة WE الرسمية", systemImage: "safari.fill")
+                }
+            } footer: {
+                Text("الخدمة دي بتتنفذ على سيرفرات WE الرسمية بحسابك، وواجهتها هنا بنفس خطوات MyWE. لو WE رفضت الطلب هنعرض رسالتها زي ما هي.")
+            }
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .environment(\.layoutDirection, .rightToLeft)
+        .refreshable { await load() }
         .task { await load() }
-        .alert(item: $confirm) { c in
-            Alert(title: Text(c.title), message: Text(c.body),
-                  primaryButton: .default(Text("تأكيد التنفيذ")) { Task { await execute(c) } },
-                  secondaryButton: .cancel(Text("إلغاء")))
+        .confirmationDialog(confirm?.title ?? "", isPresented: Binding(
+            get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
+            titleVisibility: .visible) {
+            if let c = confirm {
+                Button("تأكيد التنفيذ") { Task { await execute(c) } }
+            }
+            Button("إلغاء", role: .cancel) { confirm = nil }
+        } message: {
+            Text(confirm?.body ?? "")
         }
+        .sensoryFeedback(.success, trigger: message)
     }
 
     @ViewBuilder private var form: some View {
         switch kind {
         case "voucher":
-            VStack(spacing: 10) {
+            Section {
                 TextField("رقم كارت الشحن", text: $input1)
-                    .keyboardType(.numberPad).padding().glassCard(radius: 16)
+                    .keyboardType(.numberPad)
                 actionButton("اشحن الكارت على خطي") {
                     guard input1.filter(\.isNumber).count >= 10 else {
                         message = "اكتب رقم الكارت كامل الأول"; return
@@ -208,13 +221,13 @@ struct PortalServiceView: View {
                 }
             }
         case "pay-others":
-            VStack(spacing: 10) {
+            Section {
                 TextField("رقم خدمة الشخص التاني (أرضي بكود المحافظة أو موبايل WE)", text: $input1)
-                    .keyboardType(.phonePad).padding().glassCard(radius: 16)
+                    .keyboardType(.phonePad)
                 actionButton("اتحقق واعرض عروضه") { Task { await checkOther() } }
             }
         case "early-renew":
-            VStack(spacing: 10) {
+            Section {
                 if let s = store.snapshot {
                     Text("باقتك: \(s.offerName) — متبقي \(String(format: "%.1f", s.remainGB)) جيجا، التجديد \(dateText(s.expires))")
                         .font(.subheadline)
@@ -234,9 +247,9 @@ struct PortalServiceView: View {
                     path: "cz/v1/custom/promiseToPay", payload: basePayload())
             }
         case "ticket":
-            VStack(spacing: 10) {
+            Section {
                 TextField("اكتب المشكلة باختصار", text: $input1, axis: .vertical)
-                    .lineLimit(3...6).padding().glassCard(radius: 16)
+                    .lineLimit(3...6)
                 actionButton("إرسال البلاغ لـ WE") {
                     guard input1.count >= 5 else { message = "اكتب وصف المشكلة الأول"; return }
                     confirm = ConfirmAction(
@@ -246,20 +259,20 @@ struct PortalServiceView: View {
                 }
                 Link(destination: URL(string: "tel://19777")!) {
                     Label("أو كلّم الدعم الفني 19777", systemImage: "phone.fill")
-                        .frame(maxWidth: .infinity).padding()
+                        .frame(maxWidth: .infinity)
                 }.buttonStyle(.glass).tint(.purple)
             }
         case "stores":
             HStack(spacing: 10) {
-                TextField("ابحث بمدينة أو منطقة", text: $input1).padding().glassCard(radius: 16)
+                TextField("ابحث بمدينة أو منطقة", text: $input1)
                 Button("بحث") { Task { await load() } }.buttonStyle(.glassProminent).tint(.purple)
             }
         case "auto-recharge":
-            VStack(spacing: 10) {
+            Section {
                 Text("حالة الشحن التلقائي من WE تحت. التفعيل/التعديل بيخصم من وسيلة الدفع المسجلة عند WE.")
                     .font(.subheadline).foregroundStyle(.secondary)
                 TextField("مبلغ الشحن التلقائي (جنيه)", text: $input2)
-                    .keyboardType(.decimalPad).padding().glassCard(radius: 16)
+                    .keyboardType(.decimalPad)
                 actionButton("تفعيل الشحن التلقائي") {
                     guard let amt = Double(input2), amt > 0 else { message = "اكتب مبلغ صحيح الأول"; return }
                     confirm = ConfirmAction(title: "تفعيل الشحن التلقائي؟",
@@ -276,11 +289,11 @@ struct PortalServiceView: View {
                 }
             }
         case "cards":
-            VStack(spacing: 10) {
+            Section {
                 Text("كروتك المحفوظة وحالة الدفع التلقائي من WE تحت — NeoWe مش بيشوف رقم الكارت. الدفع بكارت محفوظ أو Apple Pay بيتم تأكيده عند WE.")
                     .font(.subheadline).foregroundStyle(.secondary)
                 TextField("مبلغ الدفع (جنيه)", text: $input2)
-                    .keyboardType(.decimalPad).padding().glassCard(radius: 16)
+                    .keyboardType(.decimalPad)
                 actionButton("ادفع بالكارت المحفوظ") {
                     guard let amt = Double(input2), amt > 0 else { message = "اكتب مبلغ صحيح الأول"; return }
                     confirm = ConfirmAction(title: "دفع بالكارت المحفوظ؟",
@@ -290,15 +303,15 @@ struct PortalServiceView: View {
                 }
                 NavigationLink { OfficialPageView(title: "الدفع — WE الرسمي", urlString: WECatalog.portal) } label: {
                     Label("Apple Pay / كارت جديد على بوابة WE الرسمية", systemImage: "applelogo")
-                        .frame(maxWidth: .infinity).padding()
+                        .frame(maxWidth: .infinity)
                 }.buttonStyle(.glass).tint(.purple)
             }
         case "transfer":
-            VStack(spacing: 10) {
+            Section {
                 TextField("رقم الخط اللي هتحوله", text: $input1)
-                    .keyboardType(.phonePad).padding().glassCard(radius: 16)
+                    .keyboardType(.phonePad)
                 TextField("المبلغ (جنيه)", text: $input2)
-                    .keyboardType(.decimalPad).padding().glassCard(radius: 16)
+                    .keyboardType(.decimalPad)
                 actionButton("حوّل الرصيد") {
                     let number = input1.filter(\.isNumber)
                     guard number.count >= 9, let amt = Double(input2), amt > 0 else {
@@ -311,7 +324,7 @@ struct PortalServiceView: View {
                 }
             }
         case "salefny":
-            VStack(spacing: 10) {
+            Section {
                 Text("سلفني: 5 جيجا ليومين بالسرعة الأصلية لو خطك واقف لعدم السداد، والمبلغ بيتخصم لما تشحن — السعر والشروط النهائية عند WE.")
                     .font(.subheadline).foregroundStyle(.secondary)
                 actionButton("اشترك في سلفني") {
@@ -321,9 +334,9 @@ struct PortalServiceView: View {
                 }
             }
         case "consumption-limit":
-            VStack(spacing: 10) {
+            Section {
                 TextField("حد الاستهلاك (جيجا)", text: $input2)
-                    .keyboardType(.decimalPad).padding().glassCard(radius: 16)
+                    .keyboardType(.decimalPad)
                 actionButton("غيّر حد الاستهلاك") {
                     guard let gb = Double(input2), gb > 0 else { message = "اكتب حد صحيح الأول"; return }
                     confirm = ConfirmAction(title: "تغيير حد الاستهلاك؟",
@@ -333,7 +346,7 @@ struct PortalServiceView: View {
                 }
             }
         case "suspend-resume":
-            VStack(spacing: 10) {
+            Section {
                 Text("إيقاف الخدمة مؤقتاً أو إعادة تشغيلها بيتنفذ عند WE وممكن يأثر على الفاتورة/التجديد.")
                     .font(.subheadline).foregroundStyle(.secondary)
                 actionButton("إيقاف الخدمة مؤقتاً") {
@@ -350,17 +363,18 @@ struct PortalServiceView: View {
                 }
             }
         case "appointment":
-            VStack(spacing: 10) {
+            Section {
                 Text("مواعيدك وفروع WE من حسابك تحت. لحجز موعد اكتب رقم الفرع (من القائمة) والتاريخ، والتأكيد النهائي عند WE.")
                     .font(.subheadline).foregroundStyle(.secondary)
-                TextField("رقم/كود الفرع", text: $input1).padding().glassCard(radius: 16)
-                TextField("التاريخ والوقت (مثال 2027-01-05 12:00)", text: $input2).padding().glassCard(radius: 16)
+                TextField("رقم/كود الفرع", text: $input1)
+                DatePicker("التاريخ والوقت", selection: $appointmentDate, in: Date()...)
                 actionButton("احجز الموعد") {
-                    guard !input1.isEmpty, !input2.isEmpty else { message = "اكتب الفرع والتاريخ الأول"; return }
+                    guard !input1.isEmpty else { message = "اكتب الفرع الأول"; return }
+                    let when = ISO8601DateFormatter().string(from: appointmentDate)
                     confirm = ConfirmAction(title: "حجز موعد؟",
-                        body: "فرع \(input1) — \(input2). التأكيد عند WE.",
+                        body: "فرع \(input1) — \(dateText(appointmentDate)). التأكيد عند WE.",
                         path: "cz/v1/reserveyourturn/takeAppointment",
-                        payload: basePayload(extra: ["branchId": input1, "appointmentDate": input2, "date": input2]))
+                        payload: basePayload(extra: ["branchId": input1, "appointmentDate": when, "date": when]))
                 }
             }
         case "family", "ott", "esim", "messages", "orders", "cdr":
@@ -373,7 +387,7 @@ struct PortalServiceView: View {
 
     private func actionButton(_ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(label).bold().frame(maxWidth: .infinity).padding()
+            Text(label).bold().frame(maxWidth: .infinity)
         }.buttonStyle(.glassProminent).tint(.purple).disabled(loading)
     }
 
