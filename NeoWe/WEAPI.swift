@@ -1,0 +1,388 @@
+import Foundation
+
+/// Personal client for the official WE (Telecom Egypt) e-channel portal endpoints
+/// used by my.te.eg itself. Unofficial; WE may change these at any time.
+/// Protocol verified Dec 2026 against open-source we-quota-monitor:
+/// warm portal -> captcha.te.eg token (human solves if requireInteraction)
+/// -> v1/auth/userAuthenticate -> queryBalance / getSubscribedOfferings / queryFreeUnit.
+/// (Older guest-JWT + AES password flow was replaced by WE; password now goes
+/// over TLS exactly as the portal sends it. No captcha bypass, ever.)
+final class WEAPI {
+    static let shared = WEAPI()
+    private let apiBase = "https://api-my.te.eg/echannel/service/besapp/base/rest/busiservice"
+    private let captchaURL = "https://captcha.te.eg/api/Captcha/GenerateCaptcha"
+    private let portal = "https://my.te.eg/"
+    private let session: URLSession
+    private var pendingCaptchaToken: String?
+    private var pendingLandline: String?
+    private var pendingPassword: String?
+    private var pendingRemember = false
+    // Session-only (memory): never written to disk/Keychain.
+    private var sessLandline: String?
+    private var sessCsrf: String?
+    private var sessUtoken: String?
+    private var sessSubscriberId: String?
+    private var sessAccountId: String?
+    private var sessOwnerName = ""
+
+    private init() {
+        // Ephemeral: cookies/cache live in memory only, nothing on disk.
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.httpCookieAcceptPolicy = .always
+        cfg.httpShouldSetCookies = true
+        cfg.urlCache = nil
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        cfg.timeoutIntervalForRequest = 25
+        session = URLSession(configuration: cfg)
+    }
+
+    // MARK: helpers
+    static func normalizeLandline(_ raw: String) throws -> String {
+        var digits = raw.unicodeScalars.filter { CharacterSet.decimalDigits.contains($0) }
+            .map { String($0) }.joined()
+        // Arabic-Indic digits -> latin
+        let map: [Character: Character] = ["٠":"0","١":"1","٢":"2","٣":"3","٤":"4","٥":"5","٦":"6","٧":"7","٨":"8","٩":"9"]
+        digits = String(raw.map { map[$0] ?? $0 }.filter { $0.isNumber })
+        if digits.hasPrefix("0020") { digits = "0" + digits.dropFirst(4).drop(while: { $0 == "0" }) }
+        else if digits.hasPrefix("20"), digits.count >= 11 { digits = "0" + digits.dropFirst(2) }
+        guard digits.hasPrefix("0"), !digits.hasPrefix("00"), (9...10).contains(digits.count) else {
+            throw WEError.message("رقم الأرضي لازم يبدأ بكود المحافظة (9 أو 10 أرقام، مثال 034567890)")
+        }
+        return digits
+    }
+    static func mask(_ landline: String) -> String {
+        guard landline.count > 6 else { return landline }
+        return "\(landline.prefix(2))\(String(repeating: "*", count: landline.count - 6))\(landline.suffix(4))"
+    }
+
+    private func headers(csrf: String? = nil, utoken: String? = nil) -> [String: String] {
+        var h = ["User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15",
+                 "Accept": "application/json, text/plain, */*",
+                 "Accept-Language": "ar-EG,ar;q=0.9,en;q=0.8",
+                 "Origin": "https://my.te.eg", "Referer": portal,
+                 "Content-Type": "application/json",
+                 "channelid": "702", "isselfcare": "true"]
+        if let csrf { h["csrftoken"] = csrf }
+        if let utoken, !utoken.isEmpty { h["u-token"] = utoken }
+        return h
+    }
+
+    private func post(_ urlString: String, headers: [String: String], json: [String: Any]) async throws -> [String: Any] {
+        guard let url = URL(string: urlString) else { throw WEError.message("رابط غير صالح") }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        headers.forEach { req.setValue($1, forHTTPHeaderField: $0) }
+        req.httpBody = try JSONSerialization.data(withJSONObject: json)
+        let (data, resp) = try await session.data(for: req)
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw WEError.message("رد غير متوقع من WE (HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0))")
+        }
+        return obj
+    }
+    private func retOK(_ v: [String: Any]) -> Bool {
+        String(describing: (v["header"] as? [String: Any])?["retCode"] ?? "") == "0"
+    }
+    private func headerMsg(_ v: [String: Any]) -> String {
+        let h = v["header"] as? [String: Any] ?? [:]
+        for k in ["retMsg", "errorMsg", "description"] {
+            if let s = h[k] as? String, !s.trimmingCharacters(in: .whitespaces).isEmpty { return s }
+        }
+        return "رمز الخطأ \(h["retCode"] ?? "?")"
+    }
+    private func num(_ v: Any?) -> Double? {
+        if let n = v as? NSNumber { return n.doubleValue }
+        if let s = v as? String { return Double(s) }
+        return nil
+    }
+
+    // MARK: login
+    /// Step 1. Throws WEError.captchaNeeded(imageData:) when WE wants a human code.
+    func loginBegin(landline raw: String, password: String, remember: Bool = false) async throws -> AccountSnapshot {
+        let landline = try Self.normalizeLandline(raw)
+        guard !password.isEmpty else { throw WEError.message("اكتب كلمة السر بتاعة حساب my.te.eg") }
+        // warm portal session cookies
+        if let url = URL(string: portal) { _ = try? await session.data(from: url) }
+        _ = try? await post("\(apiBase)/v1/common/querySysParams", headers: headers(), json: [:])
+
+        let cap = try await post(captchaURL, headers: headers(),
+                                 json: ["merchantName": "E-Care", "serviceName": "Login", "identifier": landline])
+        let token = (cap["token"] as? String) ?? (cap["captchaToken"] as? String) ?? ""
+        let status = (cap["status"] as? String ?? "").lowercased()
+        if status == "blocked" || token.isEmpty {
+            throw WEError.message("WE أوقفت محاولات الدخول مؤقتاً — استنى شوية وحاول تاني")
+        }
+        let needHuman = (cap["requireInteraction"] as? Bool) ?? false
+        if needHuman, let img = cap["captcha"] as? String {
+            let b64 = img.contains(",") ? String(img.split(separator: ",", maxSplits: 1)[1]) : img
+            if let data = Data(base64Encoded: b64) {
+                pendingCaptchaToken = token; pendingLandline = landline; pendingPassword = password; pendingRemember = remember
+                throw WEError.captchaNeeded(imageData: data)
+            }
+        }
+        return try await authenticate(landline: landline, password: password, capToken: token, imgCode: nil, remember: remember)
+    }
+
+    func loginSubmitCaptcha(code: String) async throws -> AccountSnapshot {
+        guard let token = pendingCaptchaToken, let landline = pendingLandline, let password = pendingPassword else {
+            throw WEError.message("ابدأ تسجيل الدخول من الأول")
+        }
+        do {
+            let snap = try await authenticate(landline: landline, password: password, capToken: token, imgCode: code, remember: pendingRemember)
+            pendingCaptchaToken = nil; pendingLandline = nil; pendingPassword = nil; pendingRemember = false
+            return snap
+        } catch let e as WEError {
+            if case .message(let m) = e, m.contains("رمز التحقق") {
+                // fresh captcha for retry
+                return try await loginBegin(landline: landline, password: password, remember: pendingRemember)
+            }
+            throw e
+        }
+    }
+
+    private func authenticate(landline: String, password: String, capToken: String, imgCode: String?, remember: Bool) async throws -> AccountSnapshot {
+        let fbb = "FBB" + landline.dropFirst()
+        var payload: [String: Any] = ["acctId": fbb, "password": password, "appLocale": "en-US",
+                                      "isSelfcare": "Y", "isMobile": "N", "imgCacheKey": capToken]
+        if let imgCode { payload["imgCode"] = imgCode.trimmingCharacters(in: .whitespaces) }
+        let v = try await post("\(apiBase)/v1/auth/userAuthenticate", headers: headers(), json: payload)
+        guard retOK(v) else {
+            let errNo = String(describing: (v["header"] as? [String: Any])?["errorNo"] ?? "")
+            switch errNo {
+            case "60301023110815001": throw WEError.message("رقم الأرضي أو كلمة السر غير صحيحة")
+            case "60301023110815002": throw WEError.message("وصلت للحد الأقصى لمحاولات الدخول — استنى شوية")
+            case "60301024031920530": throw WEError.message("رقم الأرضي غير مسجل — تأكد من كود المحافظة")
+            case "60301025072100004": throw WEError.message("رمز التحقق غير صحيح أو منتهي — جرّب تاني")
+            default: throw WEError.message("فشل الدخول من WE: \(headerMsg(v))")
+            }
+        }
+        let body = v["body"] as? [String: Any] ?? [:]
+        let csrf = (body["csrfToken"] as? String) ?? (body["csrftoken"] as? String) ?? ""
+        let subId = String(describing: (body["subscriber"] as? [String: Any])?["subscriberId"] ?? "")
+        let acctId = String(describing: (body["account"] as? [String: Any])?["acctId"] ?? "")
+        guard !csrf.isEmpty, !subId.isEmpty, subId != "<null>" else {
+            throw WEError.message("سيرفر WE ما رجّعش بيانات الجلسة كاملة")
+        }
+        // Session tokens/ids/owner: memory only. Keychain holds ONLY the
+        // landline+password, and only if the user enabled "remember me".
+        sessLandline = landline; sessCsrf = csrf
+        sessUtoken = (body["utoken"] as? String) ?? (body["uToken"] as? String) ?? ""
+        sessSubscriberId = subId; sessAccountId = acctId; sessOwnerName = ownerName(body)
+        if remember {
+            Keychain.set(landline, for: "landline")
+            Keychain.set(password, for: "password")
+        } else {
+            Keychain.delete("landline"); Keychain.delete("password")
+        }
+        // Purge legacy keys from older builds that saved session data.
+        for k in ["csrf", "utoken", "subscriberId", "accountId", "ownerName", "cookies"] { Keychain.delete(k) }
+        return try await fetchSnapshot()
+    }
+
+    private func ownerName(_ body: [String: Any]) -> String {
+        if let cust = body["customer"] as? [String: Any] {
+            for k in ["custName", "customerName", "name"] {
+                if let s = cust[k] as? String, !s.isEmpty { return s }
+            }
+        }
+        for k in ["custName", "customerName", "acctName", "subscriberName"] {
+            if let s = body[k] as? String, !s.isEmpty { return s }
+        }
+        return ""
+    }
+
+
+    var hasSession: Bool { sessCsrf != nil }
+    var hasRememberedLogin: Bool { Keychain.get("landline") != nil && Keychain.get("password") != nil }
+
+    func logout() {
+        Keychain.wipeAll()
+        sessLandline = nil; sessCsrf = nil; sessUtoken = nil
+        sessSubscriberId = nil; sessAccountId = nil; sessOwnerName = ""
+        pendingCaptchaToken = nil; pendingLandline = nil; pendingPassword = nil; pendingRemember = false
+        session.configuration.httpCookieStorage?.removeCookies(since: .distantPast)
+    }
+
+    // MARK: data
+    func fetchSnapshot() async throws -> AccountSnapshot {
+        guard let landline = sessLandline, let csrf = sessCsrf,
+              let subId = sessSubscriberId else { throw WEError.sessionExpired }
+        let h = headers(csrf: csrf, utoken: sessUtoken)
+        let fbb = "FBB" + landline.dropFirst()
+
+        var balance: Double?
+        if let acctId = sessAccountId, !acctId.isEmpty,
+           let bv = try? await post("\(apiBase)/cbs/ar/queryBalance", headers: h, json: ["acctId": acctId]),
+           retOK(bv),
+           let list = (bv["body"] as? [String: Any])?["balanceInfo"] as? [[String: Any]],
+           let amt = num(list.first?["totalAmount"]) {
+            balance = (amt / 10000 * 100).rounded() / 100
+        }
+
+        let offers = try await post("\(apiBase)/cz/v1/auth/getSubscribedOfferings", headers: h,
+                                    json: ["msisdn": fbb, "numberServiceType": "FBB", "groupId": ""])
+        guard retOK(offers) else { throw WEError.sessionExpired }
+        let meta = parseOfferings(offers)
+        guard !meta.mainOfferId.isEmpty else { throw WEError.message("تعذّر تحديد الباقة الأساسية للخط") }
+
+        let units = try await post("\(apiBase)/cz/cbs/bb/queryFreeUnit", headers: h,
+                                   json: ["subscriberId": subId, "mainOfferId": meta.mainOfferId])
+        guard retOK(units) else { throw WEError.sessionExpired }
+        return parseFreeUnits(units, meta: meta, balance: balance,
+                              owner: sessOwnerName, landline: landline)
+    }
+
+    struct OfferMeta {
+        var mainOfferId = ""; var nameAr = ""; var nameEn = ""
+        var downMbps: Double?; var upMbps: Double?; var renewalEGP: Double?
+        var renews: Date?; var remainingDays: Double?
+    }
+
+    private func parseOfferings(_ v: [String: Any]) -> OfferMeta {
+        var meta = OfferMeta()
+        guard let list = (v["body"] as? [String: Any])?["offeringList"] as? [[String: Any]], !list.isEmpty else { return meta }
+        var main = list.first { ($0["main"] as? Bool) == true || String(describing: $0["main"] ?? "").lowercased() == "true" }
+        var mainId = main.map { String(describing: $0["mainOfferingId"] ?? $0["offerId"] ?? "") } ?? ""
+        if mainId.isEmpty || mainId == "<null>" {
+            for o in list where o["mainOfferingId"] != nil { mainId = String(describing: o["mainOfferingId"]!); break }
+        }
+        if main == nil { main = list.first { String(describing: $0["offerId"] ?? "") == mainId } ?? list[0] }
+        meta.mainOfferId = mainId
+        meta.nameAr = (main?["offerArName"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        meta.nameEn = ((main?["offerEnName"] as? String) ?? (main?["offeringName"] as? String) ?? "").trimmingCharacters(in: .whitespaces)
+        for p in (main?["property"] as? [[String: Any]] ?? []) {
+            let pid = String(describing: p["id"] ?? "").uppercased()
+            if let val = num(p["value"]), val > 0 {
+                if pid == "C_O_DOWNLOAD_RATE_NORMAL" { meta.downMbps = (val / 1024 * 10).rounded() / 10 }
+                if pid == "C_O_UPLOAD_RATE_NORMAL" { meta.upMbps = (val / 1024 * 10).rounded() / 10 }
+            }
+        }
+        var renewal = 0.0
+        for o in list {
+            let isMainOrAddon = (o["main"] as? Bool ?? false) || (o["addOn"] as? Bool ?? false)
+            let renewable = (o["renewable"] as? Bool) != false
+            let oneTime = (o["property"] as? [[String: Any]] ?? []).contains {
+                String(describing: $0["id"] ?? "") == "C_O_One_Time_Quota" &&
+                String(describing: $0["value"] ?? "").uppercased() == "Y"
+            }
+            if isMainOrAddon, renewable, !oneTime, let price = num(o["price"]), price > 0 { renewal += price / 10000 }
+        }
+        meta.renewalEGP = renewal > 0 ? (renewal * 100).rounded() / 100 : nil
+        let renewInfo = main?["offeringRenewInfo"] as? [String: Any]
+        if let ms = num(main?["renewalDate"]) ?? num(renewInfo?["offerRenewDate"]) { meta.renews = date(ms: ms) }
+        meta.remainingDays = num(main?["remainingDaysForRenewal"])
+        return meta
+    }
+
+    private func date(ms: Double) -> Date? {
+        guard ms > 0 else { return nil }
+        let d = Date(timeIntervalSince1970: ms / 1000)
+        return Calendar.current.component(.year, from: d) > 2090 ? nil : d
+    }
+    private func toGB(_ amount: Double, unit: String) -> Double? {
+        switch unit.uppercased() {
+        case "GB", "1109", "": return amount
+        case "MB", "1108": return amount / 1024
+        case "KB", "1107": return amount / 1048576
+        case "BYTES", "BYTE", "1106": return amount / 1073741824
+        case "TB", "1110": return amount * 1024
+        default: return nil
+        }
+    }
+
+    private func parseFreeUnits(_ v: [String: Any], meta: OfferMeta, balance: Double?,
+                                owner: String, landline: String) -> AccountSnapshot {
+        var bundles: [BundleQuota] = []
+        for group in (v["body"] as? [[String: Any]] ?? []) {
+            let gUnit = String(describing: group["measureUnit"] ?? group["measureUnitName"] ?? "")
+            let gName = ((group["offeringName"] as? String) ?? (group["freeUnitTypeName"] as? String) ?? "").trimmingCharacters(in: .whitespaces)
+            if let details = group["freeUnitBeanDetailList"] as? [[String: Any]], !details.isEmpty {
+                for det in details {
+                    guard let totRaw = num(det["initialAmount"]), let remRaw = num(det["currentAmount"]) else { continue }
+                    let unit = String(describing: det["measureUnitName"] ?? det["measureUnit"] ?? det["unitName"] ?? gUnit)
+                    guard let tot = toGB(totRaw, unit: unit), let rem = toGB(remRaw, unit: unit), tot > 0 else { continue }
+                    let origin = String(describing: det["originType"] ?? "").lowercased()
+                    let isMain = origin.contains("main quota") || origin.contains("main bundle") ||
+                        String(describing: det["itemCode"] ?? "").lowercased().contains("_primary_")
+                    let name = ((det["offeringName"] as? String) ?? (det["freeUnitTypeName"] as? String) ??
+                                (isMain ? nil : det["originType"] as? String) ?? (gName.isEmpty ? nil : gName) ??
+                                (isMain || bundles.isEmpty ? "الباقة الأساسية" : "باقة إضافية"))
+                    bundles.append(BundleQuota(name: name, isMain: isMain, totalGB: tot,
+                                               usedGB: max(tot - rem, 0), remainGB: rem,
+                                               expires: num(det["expireTime"]).flatMap { date(ms: $0) }))
+                }
+            } else if let tot = num(group["total"]), let rem = num(group["remain"]) {
+                bundles.append(BundleQuota(name: (group["offerName"] as? String) ?? "باقة WE",
+                                           isMain: bundles.isEmpty, totalGB: tot,
+                                           usedGB: max(tot - rem, 0), remainGB: rem,
+                                           expires: num(group["expireTime"]).flatMap { date(ms: $0) }))
+            }
+        }
+        if !bundles.contains(where: { $0.isMain }), !bundles.isEmpty { bundles[0].isMain = true }
+        bundles.sort { ($0.isMain ? 0 : 1, -$0.totalGB) < ($1.isMain ? 0 : 1, -$1.totalGB) }
+        let expires = bundles.first?.expires ?? meta.renews
+        var daysLeft: Double?
+        if let expires { daysLeft = max(expires.timeIntervalSinceNow / 86400, 0) }
+        else { daysLeft = meta.remainingDays }
+        return AccountSnapshot(ownerName: owner, landlineMasked: Self.mask(landline),
+                               offerName: meta.nameAr.isEmpty ? meta.nameEn : meta.nameAr,
+                               balanceEGP: balance, renewalEGP: meta.renewalEGP,
+                               downMbps: meta.downMbps, upMbps: meta.upMbps,
+                               bundles: bundles, expires: expires, daysLeft: daysLeft,
+                               syncedAt: Date(), isDemo: false)
+    }
+
+    // MARK: offers & news (official public te.eg pages)
+    func fetchOffers() async throws -> [OfferItem] {
+        let pages: [(String, String)] = [
+            ("https://www.te.eg/en/personal/promotions", "offer"),
+            ("https://www.te.eg/en/personal/promotions/we-internet-promotions", "offer")
+        ]
+        var items: [OfferItem] = []
+        var seen = Set<String>()
+        for (page, kind) in pages {
+            guard let url = URL(string: page),
+                  let (data, _) = try? await session.data(from: url),
+                  let html = String(data: data, encoding: .utf8) else { continue }
+            for item in Self.parsePromoHTML(html, kind: kind) where !seen.contains(item.url) {
+                seen.insert(item.url); items.append(item)
+            }
+        }
+        if items.isEmpty { items = Self.fallbackOffers }
+        return Array(items.prefix(30))
+    }
+
+    static func parsePromoHTML(_ html: String, kind: String) -> [OfferItem] {
+        // Liferay promo cards: headings + short text + "Read More" links to /w/<slug>
+        var out: [OfferItem] = []
+        let pattern = #"<a[^>]+href="([^"]*/w/[^"]+)"[^>]*>(.*?)</a>"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators, .caseInsensitive]) else { return out }
+        let ns = html as NSString
+        for m in regex.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
+            var href = ns.substring(with: m.range(at: 1))
+            let inner = ns.substring(with: m.range(at: 2))
+            let text = inner.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+                .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespaces)
+            if href.hasPrefix("/") { href = "https://www.te.eg" + href }
+            href = href.replacingOccurrences(of: "&amp;", with: "&")
+            guard text.count >= 8, !text.lowercased().contains("read more") else { continue }
+            let parts = text.split(separator: " ", maxSplits: 6)
+            let title = parts.prefix(6).joined(separator: " ")
+            out.append(OfferItem(title: title, summary: text, url: href, kind: kind))
+        }
+        return out
+    }
+
+    static let fallbackOffers: [OfferItem] = [
+        OfferItem(title: "Devices Promo", summary: "Buy your new device and enjoy up to 2 TB of free internet, 0% interest from WE Stores or E-Shop", url: "https://te.eg/en/w/devices-promo", kind: "offer"),
+        OfferItem(title: "Higher Speed and Extra Gigabytes", summary: "100 GB gift for 3 months when upgrading to higher speed", url: "https://www.te.eg/en/personal/promotions/we-internet-promotions", kind: "offer"),
+        OfferItem(title: "MyWE Promo", summary: "5GB gift when you register on MyWE App for the first time", url: "https://www.te.eg/en/personal/promotions/we-internet-promotions", kind: "offer"),
+        OfferItem(title: "WE Pay Gigabytes Promotion", summary: "Create a WE Pay wallet and get 3.25 GBs Mobile Internet", url: "https://www.te.eg/en/personal/promotions", kind: "offer"),
+        OfferItem(title: "El Abtal Promo", summary: "Double the bundle or 50% discount on Control and Nitro", url: "https://te.eg/w/el-abtal-promo-1", kind: "offer"),
+        OfferItem(title: "OneHome Bundles Promo", summary: "Subscribe to WE OneHome bundles & get 50% extra internet quota for 3 months", url: "https://te.eg/en/web/guest/w/onehome-bundles-promo", kind: "offer"),
+        OfferItem(title: "MiFi Devices Offer", summary: "For Nitro MiFi new customers, get 50% discount on MiFi devices", url: "https://www.te.eg/en/personal/promotions", kind: "offer"),
+        OfferItem(title: "WE Air 5G Routers offer", summary: "For WE Air Customers, get a discount on WE Air 5G Routers", url: "https://www.te.eg/en/personal/promotions", kind: "offer"),
+        OfferItem(title: "WE BONUS In Store Redemptions", summary: "Redeem WE Bonus points from WE stores with any of the available devices or accessories", url: "https://www.te.eg/en/personal/promotions", kind: "news"),
+        OfferItem(title: "كل عروض WE", summary: "صفحة العروض الرسمية من Telecom Egypt", url: "https://www.te.eg/en/personal/promotions", kind: "news")
+    ]
+}
