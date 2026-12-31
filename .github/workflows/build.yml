@@ -1,0 +1,43 @@
+name: Build unsigned IPA + screenshots
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inject private app icon (optional secret, never committed)
+        env:
+          NEOWE_ICON_B64: ${{ secrets.NEOWE_ICON_B64 }}
+        run: |
+          if [ -n "$NEOWE_ICON_B64" ]; then
+            echo "$NEOWE_ICON_B64" | base64 -d > NeoWe/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+            echo "private icon injected"
+          else
+            echo "no private icon secret; CI generates fallback icon"
+          fi
+      - name: Build unsigned IPA
+        run: bash scripts/build-ipa.sh
+      - name: Simulator screenshots (light + dark, all screens)
+        run: bash scripts/screenshots.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NeoWe-unsigned-ipa
+          path: NeoWe.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: screenshots/
+      - name: Publish to Releases
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-$(date +%Y%m%d-%H%M)-${GITHUB_SHA::7}"
+          gh release create "$TAG" NeoWe.ipa screenshots/*.png \
+            --title "NeoWe $TAG" \
+            --notes "Unsigned IPA (sign with your own certificate). Unofficial personal client, not affiliated with WE."
