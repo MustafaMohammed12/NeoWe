@@ -21,8 +21,11 @@ for mode in light dark; do
   for i in 0 1 2 3 4 5; do
     xcrun simctl terminate "$UDID" com.neowe.personal || true
     xcrun simctl launch "$UDID" com.neowe.personal -demo -tab "$i"
-    sleep 3
+    sleep 6
     xcrun simctl io "$UDID" screenshot "screenshots/${names[$i]}-$mode.png"
+    # retry once if shot looks blank/black (tiny file)
+    size=$(stat -f%z "screenshots/${names[$i]}-$mode.png" 2>/dev/null || echo 0)
+    if [ "$size" -lt 150000 ]; then sleep 5; xcrun simctl io "$UDID" screenshot "screenshots/${names[$i]}-$mode.png"; fi
   done
 done
 ls -lh screenshots/
