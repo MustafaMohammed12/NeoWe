@@ -67,7 +67,7 @@ struct LoginView: View {
                                 Text(store.captchaImage != nil ? "تأكيد" : "دخول").bold()
                             }.frame(maxWidth: .infinity).padding()
                         }
-                        .buttonStyle(.borderedProminent).tint(.purple)
+                        .buttonStyle(.glassProminent).tint(.purple)
                         .disabled(store.isLoading || landline.isEmpty || password.isEmpty)
                         HStack(spacing: 18) {
                             Button("نسيت كلمة السر؟") {
@@ -99,7 +99,6 @@ struct LoginView: View {
                         if store.hasRememberedLogin && store.captchaImage == nil && accountType == "internet" {
                             Button("دخول بالبيانات المحفوظة (بصمة/وجه)") { unlockRemembered() }
                         }
-                        Button("تجربة ببيانات تجريبية") { store.enterDemo() }
                         Text("الخصوصية: مفيش أي بيانات بتتحفظ افتراضياً — الجلسة في الذاكرة بس وبتتمسح لما تقفل البرنامج. لو فعّلت «افتكر تسجيل الدخول» بيتحفظ رقم الأرضي وكلمة السر بس في Keychain على جهازك. مفيش تحليلات ولا تتبع ولا سيرفر وسيط؛ الاتصال بسيرفرات WE الرسمية بس.")
                             .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }.padding().glassCard()
@@ -159,11 +158,13 @@ struct HomeView: View {
                                     if let d = s.daysLeft { Text("فاضل \(Int(d.rounded())) يوم").font(.caption).foregroundStyle(.secondary) }
                                 }.frame(maxWidth: .infinity, alignment: .leading).padding().glassCard()
                             }
-                            if s.isDemo {
-                                Text("بيانات تجريبية").font(.caption.bold()).foregroundStyle(.orange)
-                            }
                             Text("آخر تحديث: \(dateText(s.syncedAt))").font(.caption).foregroundStyle(.secondary)
                         }.padding()
+                    } else {
+                        VStack(spacing: 12) {
+                            Image(systemName: "person.crop.circle.badge.exclamationmark").font(.system(size: 44)).foregroundStyle(.purple)
+                            Text(store.errorMessage ?? "سجّل دخول بحساب WE عشان تشوف استهلاكك الحقيقي.").multilineTextAlignment(.center)
+                        }.padding().glassCard().padding()
                     }
                 }
                 .refreshable { await store.refresh() }
@@ -233,7 +234,7 @@ struct PackagesView: View {
                             Link(destination: URL(string: "https://my.te.eg/")!) {
                                 Label("تجديد / باقات إضافية من موقع WE الرسمي", systemImage: "safari")
                                     .frame(maxWidth: .infinity).padding()
-                            }.buttonStyle(.borderedProminent).tint(.purple)
+                            }.buttonStyle(.glassProminent).tint(.purple)
                         }
                     }.padding()
                 }.refreshable { await store.refresh() }
@@ -259,6 +260,13 @@ struct OffersView: View {
                         if let updated = store.offersUpdated {
                             Text("آخر تحديث من te.eg: \(dateText(updated))")
                                 .font(.caption).foregroundStyle(.secondary)
+                        }
+                        if store.offers.isEmpty {
+                            VStack(spacing: 10) {
+                                Text(store.offersError ?? "لسه بنجيب عروض WE الرسمية…").multilineTextAlignment(.center)
+                                Button("تحديث العروض") { Task { await store.refreshOffers() } }
+                                    .buttonStyle(.glassProminent).tint(.purple)
+                            }.frame(maxWidth: .infinity).padding().glassCard()
                         }
                         ForEach(store.offers) { offer in
                             Link(destination: URL(string: offer.url) ?? URL(string: "https://www.te.eg/en/personal/promotions")!) {
@@ -312,14 +320,14 @@ struct RechargeView: View {
                                 Button { selected = amount } label: {
                                     Text("\(amount) جنيه").bold().frame(maxWidth: .infinity).padding(.vertical, 14)
                                 }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(.glass)
                                 .tint(selected == amount ? .purple : .gray)
                             }
                         }
                         Link(destination: URL(string: "https://my.te.eg/")!) {
                             Label("اشحن \(selected) جنيه من موقع WE الرسمي", systemImage: "creditcard.fill")
                                 .frame(maxWidth: .infinity).padding()
-                        }.buttonStyle(.borderedProminent).tint(.purple)
+                        }.buttonStyle(.glassProminent).tint(.purple)
                         Text("الدفع بيتم على صفحة WE الرسمية نفسها — البرنامج مبيشوفش بيانات الكارت ولا بيخزنها.")
                             .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         VStack(alignment: .leading, spacing: 10) {
@@ -388,7 +396,6 @@ struct AccountView: View {
                                 Image(systemName: "person.crop.circle.fill").font(.system(size: 56)).foregroundStyle(.purple)
                                 Text(s.ownerName.isEmpty ? "حسابي" : s.ownerName).font(.title3.bold())
                                 Text("\(s.offerName) • \(s.landlineMasked)").font(.subheadline).foregroundStyle(.secondary)
-                                if s.isDemo { Text("وضع تجريبي").font(.caption.bold()).foregroundStyle(.orange) }
                             }.frame(maxWidth: .infinity).padding().glassCard()
                         }
                         VStack(alignment: .leading, spacing: 12) {
@@ -409,7 +416,7 @@ struct AccountView: View {
                         Button(role: .destructive) { store.logout() } label: {
                             Label("تسجيل الخروج ومسح البيانات", systemImage: "rectangle.portrait.and.arrow.right")
                                 .frame(maxWidth: .infinity).padding()
-                        }.buttonStyle(.bordered)
+                        }.buttonStyle(.glass)
                         Text("NeoWe — غير رسمي، مش تابع لـ WE").font(.caption).foregroundStyle(.secondary)
                     }.padding()
                 }

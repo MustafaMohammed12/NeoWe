@@ -2,7 +2,7 @@ name: NeoWe
 options:
   bundleIdPrefix: com.neowe
   deploymentTarget:
-    iOS: "17.0"
+    iOS: "26.0"
 targets:
   NeoWe:
     type: application

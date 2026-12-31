@@ -11,7 +11,6 @@ final class Store: ObservableObject {
     @Published var errorMessage: String?
     @Published var captchaImage: Data?
     @AppStorage("appearance") var appearance = "system" // system | light | dark
-    @Published var demoMode = false // session only, never saved
     @AppStorage("alertThreshold") var alertThreshold = 90.0
 
     var isLoggedIn: Bool { snapshot != nil }
@@ -23,10 +22,10 @@ final class Store: ObservableObject {
         // Purge legacy on-disk snapshot cache from older builds; account
         // data is session-only now and is never written to disk.
         try? FileManager.default.removeItem(at: Self.cacheURL)
-        let args = ProcessInfo.processInfo.arguments
-        if args.contains("-demo") {
-            snapshot = .demo; demoMode = true
-            offers = WEAPI.fallbackOffers; offersUpdated = Date()
+        // Screenshot seeding only (simulator launch arg, no UI path):
+        // production launches always start at real WE login.
+        if ProcessInfo.processInfo.arguments.contains("-screenshot-seed") {
+            snapshot = .screenshotSeed
         }
     }
 
@@ -41,7 +40,7 @@ final class Store: ObservableObject {
         defer { isLoading = false }
         do {
             snapshot = try await WEAPI.shared.loginBegin(landline: landline, password: password, remember: remember, accountType: accountType)
-            demoMode = false; checkQuotaAlert()
+            checkQuotaAlert()
         } catch WEError.captchaNeeded(let data) {
             captchaImage = data
         } catch { errorMessage = error.localizedDescription }
@@ -52,13 +51,12 @@ final class Store: ObservableObject {
         defer { isLoading = false }
         do {
             snapshot = try await WEAPI.shared.loginSubmitCaptcha(code: code)
-            captchaImage = nil; demoMode = false; checkQuotaAlert()
+            captchaImage = nil; checkQuotaAlert()
         } catch WEError.captchaNeeded(let data) {
             captchaImage = data; errorMessage = "رمز التحقق غلط — اكتب الرمز اللي في الصورة الجديدة"
         } catch { errorMessage = error.localizedDescription }
     }
     func refresh() async {
-        if demoMode { snapshot = .demo; await refreshOffers(); return }
         guard WEAPI.shared.hasSession else { return }
         isLoading = true
         defer { isLoading = false }
@@ -72,28 +70,27 @@ final class Store: ObservableObject {
         } catch { errorMessage = error.localizedDescription }
         await refreshOffers()
     }
+    @Published var offersError: String?
     func refreshOffers() async {
-        if let items = try? await WEAPI.shared.fetchOffers(), !items.isEmpty {
+        do {
+            let items = try await WEAPI.shared.fetchOffers()
             offers = items; offersUpdated = Date()
-        }
+            offersError = items.isEmpty ? "te.eg ما رجّعش عروض دلوقتي — جرّب تحديث تاني." : nil
+        } catch { offersError = "تعذر جلب عروض WE: \(error.localizedDescription)" }
     }
     var hasRememberedLogin: Bool { WEAPI.shared.hasRememberedLogin }
     func loginRemembered() async {
         guard let ll = Keychain.get("landline"), let pw = Keychain.get("password") else { return }
         await login(landline: ll, password: pw, remember: true)
     }
-    func enterDemo() {
-        demoMode = true; snapshot = .demo
-        offers = WEAPI.fallbackOffers; offersUpdated = Date()
-    }
     func logout() {
         WEAPI.shared.logout()
-        snapshot = nil; demoMode = false
+        snapshot = nil
         try? FileManager.default.removeItem(at: Self.cacheURL)
     }
 
     private func checkQuotaAlert() {
-        guard let s = snapshot, !s.isDemo, s.usedFraction * 100 >= alertThreshold else { return }
+        guard let s = snapshot, s.usedFraction * 100 >= alertThreshold else { return }
         let center = UNUserNotificationCenter.current()
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
             guard granted else { return }

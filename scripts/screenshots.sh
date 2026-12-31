@@ -16,16 +16,27 @@ xcrun simctl boot "$UDID" || true
 xcrun simctl bootstatus "$UDID" -b
 xcrun simctl install "$UDID" "$APP"
 names=(home packages services offers recharge support account)
+# Seeded data exists ONLY via this simulator launch argument (no UI path);
+# production launches always start at real WE login with no fake numbers.
 for mode in light dark; do
   xcrun simctl ui "$UDID" appearance "$mode"
+  sleep 3
   for i in 0 1 2 3 4 5 6; do
-    xcrun simctl terminate "$UDID" com.neowe.personal || true
-    xcrun simctl launch "$UDID" com.neowe.personal -demo -tab "$i"
-    sleep 6
-    xcrun simctl io "$UDID" screenshot "screenshots/${names[$i]}-$mode.png"
-    # retry once if shot looks blank/black (tiny file)
-    size=$(stat -f%z "screenshots/${names[$i]}-$mode.png" 2>/dev/null || echo 0)
-    if [ "$size" -lt 150000 ]; then sleep 5; xcrun simctl io "$UDID" screenshot "screenshots/${names[$i]}-$mode.png"; fi
+    out="screenshots/${names[$i]}-$mode.png"
+    for attempt in 1 2 3; do
+      xcrun simctl terminate "$UDID" com.neowe.personal || true
+      sleep 2
+      xcrun simctl launch "$UDID" com.neowe.personal -screenshot-seed -tab "$i"
+      sleep 10
+      xcrun simctl io "$UDID" screenshot "$out"
+      size=$(stat -f%z "$out" 2>/dev/null || echo 0)
+      echo "$out attempt $attempt size $size"
+      # Blank/black captures are ~60-75KB; real glass screens are far larger.
+      if [ "$size" -ge 150000 ]; then break; fi
+      sleep 5
+    done
   done
 done
+# Report duplicates honestly (identical hashes = capture fault, not app data).
+md5 screenshots/*.png || md5sum screenshots/*.png
 ls -lh screenshots/

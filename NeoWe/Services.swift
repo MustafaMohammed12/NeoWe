@@ -39,10 +39,10 @@ enum WECatalog {
         // Home internet transactions (official portal flow)
         .init(id: "early-renew", title: "التجديد المبكر", subtitle: "جدّد باقتك قبل معادها بنفس خطوات MyWE", icon: "arrow.triangle.2.circlepath", group: "الإنترنت المنزلي", action: .native("early-renew")),
         .init(id: "change-plan", title: "تغيير الباقة", subtitle: "ترقية أو تخفيض باقة WE Space", icon: "arrow.up.arrow.down.circle.fill", group: "الإنترنت المنزلي", action: .native("change-plan")),
-        .init(id: "addons", title: "الباقات الإضافية", subtitle: "إكسترا 20/50/100 جيجا وGiga Tank", icon: "plus.circle.fill", group: "الإنترنت المنزلي", action: .info("addons")),
-        .init(id: "gaming", title: "باقات الألعاب", subtitle: "PlayStation وGAME ON من غير ما تاكل من باقتك", icon: "gamecontroller.fill", group: "الإنترنت المنزلي", action: .info("gaming")),
-        .init(id: "salefny", title: "سلفني إنترنت", subtitle: "5 جيجا بـ10 جنيه ليومين لو الخط وقف لعدم السداد", icon: "bolt.fill", group: "الإنترنت المنزلي", action: .info("salefny")),
-        .init(id: "plan-catalog", title: "كل باقات WE Space", subtitle: "السرعات والسعات والأسعار الرسمية", icon: "list.bullet.rectangle.fill", group: "الإنترنت المنزلي", action: .info("catalog")),
+        .init(id: "addons", title: "الباقات الإضافية", subtitle: "إكسترا 20/50/100 جيجا وGiga Tank", icon: "plus.circle.fill", group: "الإنترنت المنزلي", action: .native("buy-addon")),
+        .init(id: "gaming", title: "باقات الألعاب", subtitle: "PlayStation وGAME ON من غير ما تاكل من باقتك", icon: "gamecontroller.fill", group: "الإنترنت المنزلي", action: .native("buy-addon")),
+        .init(id: "salefny", title: "سلفني إنترنت", subtitle: "جيجا سلف لو الخط وقف لعدم السداد — من حسابك", icon: "bolt.fill", group: "الإنترنت المنزلي", action: .native("salefny")),
+        .init(id: "plan-catalog", title: "كل باقات WE Space", subtitle: "الباقات المتاحة لخطك بأسعار WE الحقيقية", icon: "list.bullet.rectangle.fill", group: "الإنترنت المنزلي", action: .native("change-plan")),
         .init(id: "router", title: "الراوتر والواي فاي", subtitle: "فحص سريع وحل مشاكل الاتصال في البيت", icon: "wifi.router.fill", group: "الإنترنت المنزلي", action: .info("router")),
         .init(id: "usage-history", title: "سجل الاستهلاك", subtitle: "استهلاكك اليومي والشهري من WE", icon: "chart.bar.fill", group: "الإنترنت المنزلي", action: .native("usage-history")),
         .init(id: "buy-addon", title: "شراء باقة إضافية", subtitle: "اشتري إكسترا من رصيدك بنفس خطوات MyWE", icon: "cart.fill", group: "الإنترنت المنزلي", action: .native("buy-addon")),
@@ -75,38 +75,22 @@ enum WECatalog {
         .init(id: "ntra", title: "تصعيد للجهاز القومي 155", subtitle: "لو الشكوى ما اتحلتش مع WE", icon: "building.columns.fill", group: "الدعم", action: .call("tel://155")),
         // Account
         .init(id: "multi-line", title: "خطوطي المرتبطة", subtitle: "أرضي وإنترنت وموبايل في حساب واحد", icon: "rectangle.stack.fill", group: "حسابي", action: .native("lines")),
+        .init(id: "auto-recharge", title: "الشحن التلقائي", subtitle: "حالة وتفعيل وتعديل الشحن التلقائي", icon: "arrow.triangle.2.circlepath.circle.fill", group: "الشحن والفواتير", action: .native("auto-recharge")),
+        .init(id: "cards", title: "الكروت المحفوظة والدفع التلقائي", subtitle: "كروتك عند WE وApple Pay والدفع التلقائي", icon: "creditcard.and.123", group: "الشحن والفواتير", action: .native("cards")),
+        .init(id: "transfer", title: "تحويل رصيد", subtitle: "حوّل رصيد لخط تاني من حسابك", icon: "arrow.left.arrow.right.circle.fill", group: "الشحن والفواتير", action: .native("transfer")),
+        .init(id: "family", title: "المشاركة العائلية", subtitle: "استهلاك ومشاركة العيلة من WE", icon: "person.3.fill", group: "الإنترنت المنزلي", action: .native("family")),
+        .init(id: "ott", title: "خدمات OTT", subtitle: "خدمات المحتوى المرتبطة بخطك", icon: "play.tv.fill", group: "الإنترنت المنزلي", action: .native("ott")),
+        .init(id: "consumption-limit", title: "حد الاستهلاك", subtitle: "حدد سقف استهلاك خطك", icon: "gauge.with.dots.needle.50percent", group: "الإنترنت المنزلي", action: .native("consumption-limit")),
+        .init(id: "suspend-resume", title: "إيقاف / إعادة تشغيل الخدمة", subtitle: "إيقاف مؤقت أو إعادة تشغيل من WE", icon: "pause.circle.fill", group: "حسابي", action: .native("suspend-resume")),
+        .init(id: "esim", title: "eSIM", subtitle: "تفاصيل الشريحة الإلكترونية لخطك", icon: "simcard.fill", group: "الموبايل", action: .native("esim")),
+        .init(id: "messages", title: "رسائل وإشعارات WE", subtitle: "رسائل وإشعارات حسابك", icon: "bell.badge.fill", group: "حسابي", action: .native("messages")),
+        .init(id: "orders", title: "طلباتي", subtitle: "طلباتك عند WE وحالتها", icon: "shippingbox.and.arrow.backward.fill", group: "حسابي", action: .native("orders")),
+        .init(id: "cdr", title: "تفاصيل المكالمات والاستخدام", subtitle: "سجل تفصيلي من WE", icon: "list.bullet.clipboard.fill", group: "حسابي", action: .native("cdr")),
         .init(id: "delete-account", title: "حذف حساب MyWE", subtitle: "الخطوات الرسمية من WE", icon: "trash.fill", group: "حسابي", action: .officialWeb(deleteAccount), badge: "رسمي"),
     ]
 
     static let groups = ["الإنترنت المنزلي", "الشحن والفواتير", "الموبايل", "المكافآت والعروض", "الدعم", "حسابي"]
 
-    // Official WE Space add-ons (te.eg, VAT excluded, Dec 2026)
-    static let addOns: [(String, String)] = [
-        ("إكسترا 20 جيجا", "60 جنيه — مرة واحدة أو تجديد تلقائي كل 30 يوم"),
-        ("إكسترا 50 جيجا", "120 جنيه — مرة واحدة أو تجديد تلقائي كل 30 يوم"),
-        ("إكسترا 100 جيجا", "190 جنيه — مرة واحدة أو تجديد تلقائي كل 30 يوم"),
-        ("Giga Tank 400 جيجا", "500 جنيه — مرة واحدة"),
-        ("Giga Tank 2000 جيجا", "2000 جنيه — مرة واحدة"),
-        ("سلفني 5 جيجا", "10 جنيه — يومين، لو الخط واقف لعدم السداد"),
-    ]
-    static let gaming: [(String, String)] = [
-        ("PlayStation 150 جيجا", "120 جنيه / 30 يوم — ألعاب PS بس"),
-        ("PlayStation 300 جيجا", "240 جنيه / 30 يوم — ألعاب PS بس"),
-        ("GAME ON 40 جيجا", "40 جنيه / 30 يوم — ألعاب مختارة"),
-    ]
-    // Sample of official WE Space catalogue (VAT excluded)
-    static let planCatalog: [(String, String)] = [
-        ("Super 100 جيجا — 30 ميجا", "150 جنيه/شهر"),
-        ("Super 150 جيجا — 30 ميجا", "260 جنيه/شهر"),
-        ("Super 200 جيجا — 30 ميجا", "330 جنيه/شهر"),
-        ("Super 250 جيجا — 30 ميجا", "395 جنيه/شهر"),
-        ("Super 500 جيجا — 30 ميجا", "660 جنيه/شهر"),
-        ("750 جيجا — 30 ميجا", "925 جنيه/شهر"),
-        ("250 جيجا — 70 ميجا", "590 جنيه/شهر"),
-        ("250 جيجا — 100 ميجا", "785 جنيه/شهر"),
-        ("1500 جيجا — 200 ميجا", "2350 جنيه/شهر"),
-        ("3 تيرا — 1 جيجا", "3500 جنيه/شهر"),
-    ]
     static let mobileCodes: [(String, String)] = [
         ("الرصيد", "*550#"),
         ("متبقي الباقة", "*414#"),
@@ -164,7 +148,7 @@ struct ServicesView: View {
             ZStack {
                 AuroraBackground()
                 ScrollView {
-                    VStack(spacing: 16) {
+                    GlassEffectContainer(spacing: 16) { VStack(spacing: 16) {
                         if let s = store.snapshot { forecastCard(s) }
                         ForEach(WECatalog.groups, id: \.self) { group in
                             let items = filtered.filter { $0.group == group }
@@ -177,7 +161,7 @@ struct ServicesView: View {
                         }
                         Text("الخدمات اللي عليها «رسمي» بتفتح صفحة WE الرسمية جوه البرنامج، وتسجيل الدخول والدفع هناك على سيرفرات WE بس.")
                             .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    }.padding()
+                    } }.padding()
                 }
             }
             .navigationTitle("خدمات WE")
@@ -269,10 +253,6 @@ struct ServiceInfoView: View {
     }
     private var title: String {
         switch key {
-        case "addons": return "الباقات الإضافية"
-        case "gaming": return "باقات الألعاب"
-        case "salefny": return "سلفني إنترنت"
-        case "catalog": return "باقات WE Space"
         case "router": return "الراوتر والواي فاي"
         case "calc": return "حاسبة الشحن"
         case "codes": return "أكواد WE موبايل"
@@ -284,12 +264,7 @@ struct ServiceInfoView: View {
     @ViewBuilder private var content: some View {
         VStack(spacing: 14) {
             switch key {
-            case "addons": priceList(WECatalog.addOns, note: "الأسعار من te.eg من غير ضريبة القيمة المضافة، وقابلة للتغيير. الشراء من بوابة WE الرسمية.")
-            case "gaming": priceList(WECatalog.gaming, note: "بتتجدد كل 30 يوم ومبتاكلش من الباقة الأساسية. الاشتراك من بوابة WE الرسمية أو 111.")
-            case "catalog": priceList(WECatalog.planCatalog, note: "عيّنة من كتالوج WE Space الرسمي، الأسعار من غير الضريبة. القائمة الكاملة على te.eg.")
             case "codes": priceList(WECatalog.mobileCodes, note: "الأكواد دي بتتطلب من خط WE موبايل نفسه في تطبيق التليفون.")
-            case "salefny":
-                textCard("لو خطك واقف عشان فاتورة/تجديد ما اتدفعش، سلفني بيديك 5 جيجا بـ10 جنيه (من غير الضريبة) صالحة يومين بالسرعة الأصلية، والمبلغ بيتخصم لما تشحن. التفعيل من بوابة WE الرسمية أو 111.")
             case "router":
                 textCard("1) افصل الراوتر 30 ثانية وشغّله تاني.\n2) اتأكد إن لمبة DSL/Internet ثابتة مش بترعش.\n3) قرّب من الراوتر وجرّب كابل لو تقدر عشان تفرّق بين عطل خط وعطل واي فاي.\n4) صفحة الراوتر غالباً 192.168.1.1 — غيّر اسم/باسورد الواي فاي من هناك، ومتشاركش باسورد الأدمن.\n5) لو السرعة واقعة لـ256K غالباً الباقة خلصت — شوف المتبقي في الرئيسية.")
             case "fault":
@@ -304,7 +279,7 @@ struct ServiceInfoView: View {
             NavigationLink { OfficialPageView(title: "بوابة WE الرسمية", urlString: WECatalog.portal) } label: {
                 Label("افتح بوابة WE الرسمية", systemImage: "safari.fill")
                     .frame(maxWidth: .infinity).padding()
-            }.buttonStyle(.borderedProminent).tint(.purple)
+            }.buttonStyle(.glassProminent).tint(.purple)
         }
     }
     private var calcCard: some View {

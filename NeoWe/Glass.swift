@@ -1,34 +1,34 @@
 import SwiftUI
 
-/// Real Liquid Glass on iOS 26+, material fallback below. Fast: no blur animation.
+/// REAL native Liquid Glass (iOS 26+ deployment target — Mustafa's iPhone
+/// runs iOS 27). No hand-rolled blur/gradient/shine anywhere: every card and
+/// control uses Apple's own glassEffect / glass button styles, the tab bar
+/// and navigation/search are the system ones.
 struct GlassCard: ViewModifier {
     var radius: CGFloat = 24
+    var interactive: Bool = false
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: radius))
-        } else {
-            content
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: radius))
-                .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
-        }
+        content.glassEffect(interactive ? .regular.interactive() : .regular,
+                            in: RoundedRectangle(cornerRadius: radius))
     }
 }
 extension View {
-    func glassCard(radius: CGFloat = 24) -> some View { modifier(GlassCard(radius: radius)) }
+    func glassCard(radius: CGFloat = 24, interactive: Bool = false) -> some View {
+        modifier(GlassCard(radius: radius, interactive: interactive))
+    }
 }
 
+/// Clean system background with a whisper of WE purple so the glass has
+/// something real to refract — no pastel blobs, no blur circles.
 struct AuroraBackground: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         ZStack {
-            (scheme == .dark ? Color(red: 0.04, green: 0.03, blue: 0.10)
-                             : Color(red: 0.95, green: 0.94, blue: 1.0)).ignoresSafeArea()
-            Circle().fill(Color.purple.opacity(scheme == .dark ? 0.45 : 0.30))
-                .frame(width: 340, height: 340).blur(radius: 90)
-                .offset(x: -120, y: -260)
-            Circle().fill(Color.teal.opacity(scheme == .dark ? 0.35 : 0.22))
-                .frame(width: 300, height: 300).blur(radius: 90)
-                .offset(x: 140, y: 280)
+            Color(.systemBackground).ignoresSafeArea()
+            LinearGradient(
+                colors: [Color.purple.opacity(scheme == .dark ? 0.22 : 0.10), .clear],
+                startPoint: .top, endPoint: .center)
+                .ignoresSafeArea()
         }
     }
 }
@@ -41,9 +41,7 @@ struct UsageRing: View {
         ZStack {
             Circle().stroke(Color.primary.opacity(0.10), lineWidth: 16)
             Circle().trim(from: 0, to: fraction)
-                .stroke(AngularGradient(colors: [.purple, .indigo, .teal],
-                                        center: .center),
-                        style: StrokeStyle(lineWidth: 16, lineCap: .round))
+                .stroke(Color.purple, style: StrokeStyle(lineWidth: 16, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .animation(.easeOut(duration: 0.6), value: fraction)
             VStack(spacing: 2) {

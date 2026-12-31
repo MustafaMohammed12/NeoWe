@@ -35,14 +35,28 @@ official page.
 | Social login | `/v1/social/querySocialAccountAuthorizeUrl` (official page flow in-app) |
 | Biometric | `v1/auth/userAuthenticateForBiometrics` exists; NeoWe gates remembered login with Face ID locally |
 
-## Also in bundle, not wired yet (next batch candidates)
-Auto-recharge (`cz/v1/business/queryAutoRechargeInfo|activateAutoRecharge|modifyAutoRecharge`),
-saved cards/auto-pay (`/cz/v1/pay/getCustomerTokens|hasBoundCard|paymentWithSavedCard|paymentWithApplePay|queryDefaultCardForAutoPaymentEcare`),
-balance transfer (`cbs/ar/transferBalance`), Salefny (`cz/v1/order/subscribeToSalfnyOffer`),
-family sharing (`cz/cbs/bb/queryFamilyUsage|queryFamilyShared`), OTT (`cz/v1/resource/getOttList|changeOtt`),
-eSIM (`cz/v1/esim/queryESimDetail`), consumption limit (`cz/v1/consumptionlimit/changeConsumptionLimit`),
-suspend/resume (`/cz/v1/subs/suspendResumeService`), messages/notices (`/v1/message/queryMessages`, `/v1/notice/queryNoticeList`),
-orders (`/v1/order/getCustOrders`), CDR (`cbs/bb/queryCdr`).
+## Wired 31 Dec 2026 (real-gateways batch, untested without real login)
+| Service | Endpoint(s) |
+|---|---|
+| Auto-recharge | `cz/v1/business/queryAutoRechargeInfo|activateAutoRecharge|modifyAutoRecharge` |
+| Saved cards / auto-pay | `/cz/v1/pay/getCustomerTokens|hasBoundCard|paymentWithSavedCard|queryDefaultCardForAutoPaymentEcare` (Apple Pay/new card: official portal final step, labelled) |
+| Balance transfer | `cbs/ar/transferBalance` |
+| Salefny | `cz/v1/order/subscribeToSalfnyOffer` |
+| Family sharing | `cz/cbs/bb/queryFamilyUsage|queryFamilyShared` |
+| OTT | `cz/v1/resource/getOttList|changeOtt` |
+| eSIM | `cz/v1/esim/queryESimDetail` |
+| Consumption limit | `cz/v1/consumptionlimit/changeConsumptionLimit` |
+| Suspend/resume | `/cz/v1/subs/suspendResumeService` |
+| Messages/notices | `/v1/message/queryMessages`, `/v1/notice/queryNoticeList` |
+| Orders | `/v1/order/getCustOrders` |
+| CDR | `cbs/bb/queryCdr` |
+| Pay-for-others subscribe | `cz/v1/custom/subscribeOfferForOthers` |
+| Appointment booking | `cz/v1/reserveyourturn/takeAppointment` |
+
+No demo/mock data in production: demo mode, demo button, hardcoded
+prices/offers/balances removed. Empty/error states show the real WE
+error or a login prompt. Screenshot seeding exists only behind the
+`-screenshot-seed` simulator launch argument (no UI path).
 
 ## No public endpoint found
 WE Pay wallet transactions, Bonus redemption at partners, parental

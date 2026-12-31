@@ -116,22 +116,30 @@ struct PortalServiceView: View {
         case "appointment": return "حجز موعد في فرع"
         case "ticket": return "بلاغ / طلب خدمة"
         case "news": return "جديد WE والعروض"
+        case "auto-recharge": return "الشحن التلقائي"
+        case "cards": return "الكروت المحفوظة والدفع التلقائي"
+        case "transfer": return "تحويل رصيد"
+        case "salefny": return "سلفني إنترنت"
+        case "family": return "المشاركة العائلية"
+        case "ott": return "خدمات OTT"
+        case "esim": return "eSIM"
+        case "consumption-limit": return "حد الاستهلاك"
+        case "suspend-resume": return "إيقاف / إعادة تشغيل الخدمة"
+        case "messages": return "رسائل وإشعارات WE"
+        case "orders": return "طلباتي"
+        case "cdr": return "تفاصيل المكالمات والاستخدام"
         default: return "خدمة WE"
         }
     }
     private var isActionKind: Bool {
-        ["early-renew", "voucher", "pay-others", "promise", "ticket", "appointment"].contains(kind)
+        ["early-renew", "voucher", "pay-others", "promise", "ticket"].contains(kind)
     }
 
     var body: some View {
         ZStack {
             AuroraBackground()
             ScrollView {
-                VStack(spacing: 14) {
-                    if store.demoMode {
-                        Text("بيانات تجريبية — الخدمة الحقيقية بتشتغل بعد تسجيل الدخول")
-                            .font(.caption.bold()).foregroundStyle(.orange)
-                    }
+                GlassEffectContainer(spacing: 14) { VStack(spacing: 14) {
                     if let headline {
                         Text(headline).font(.title2.bold())
                             .frame(maxWidth: .infinity, alignment: .leading).padding().glassCard()
@@ -152,18 +160,18 @@ struct PortalServiceView: View {
                             }
                             Spacer()
                             if !row.value.isEmpty { Text(row.value).bold().foregroundStyle(.purple) }
-                            if (kind == "change-plan" || kind == "buy-addon"), !row.offeringId.isEmpty {
+                            if ["change-plan", "buy-addon", "pay-others", "ott"].contains(kind), !row.offeringId.isEmpty {
                                 Button("اختيار") { confirmPlan(row) }
-                                    .buttonStyle(.borderedProminent).tint(.purple)
+                                    .buttonStyle(.glassProminent).tint(.purple)
                             }
-                        }.padding().glassCard()
+                        } }.padding().glassCard()
                     }
                     NavigationLink {
                         OfficialPageView(title: "بوابة WE الرسمية", urlString: WECatalog.portal)
                     } label: {
                         Label("نفس الخدمة على بوابة WE الرسمية", systemImage: "safari.fill")
                             .frame(maxWidth: .infinity).padding()
-                    }.buttonStyle(.bordered).tint(.purple)
+                    }.buttonStyle(.glass).tint(.purple)
                     Text("الخدمة دي بتتنفذ على سيرفرات WE الرسمية بحسابك، وواجهتها هنا بنفس خطوات MyWE. لو WE رفضت الطلب هنعرض رسالتها زي ما هي.")
                         .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }.padding()
@@ -239,16 +247,125 @@ struct PortalServiceView: View {
                 Link(destination: URL(string: "tel://19777")!) {
                     Label("أو كلّم الدعم الفني 19777", systemImage: "phone.fill")
                         .frame(maxWidth: .infinity).padding()
-                }.buttonStyle(.bordered).tint(.purple)
+                }.buttonStyle(.glass).tint(.purple)
             }
-        case "appointment":
-            Text("اختر فرع وموعد من القائمة، والتأكيد النهائي عند WE. لو القائمة فاضية جرّب بوابة WE الرسمية تحت.")
-                .font(.subheadline).foregroundStyle(.secondary)
         case "stores":
             HStack(spacing: 10) {
                 TextField("ابحث بمدينة أو منطقة", text: $input1).padding().glassCard(radius: 16)
-                Button("بحث") { Task { await load() } }.buttonStyle(.borderedProminent).tint(.purple)
+                Button("بحث") { Task { await load() } }.buttonStyle(.glassProminent).tint(.purple)
             }
+        case "auto-recharge":
+            VStack(spacing: 10) {
+                Text("حالة الشحن التلقائي من WE تحت. التفعيل/التعديل بيخصم من وسيلة الدفع المسجلة عند WE.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                TextField("مبلغ الشحن التلقائي (جنيه)", text: $input2)
+                    .keyboardType(.decimalPad).padding().glassCard(radius: 16)
+                actionButton("تفعيل الشحن التلقائي") {
+                    guard let amt = Double(input2), amt > 0 else { message = "اكتب مبلغ صحيح الأول"; return }
+                    confirm = ConfirmAction(title: "تفعيل الشحن التلقائي؟",
+                        body: "WE هتشحن \(amt) جنيه تلقائياً من وسيلة دفعك المسجلة حسب شروطها.",
+                        path: "cz/v1/business/activateAutoRecharge",
+                        payload: basePayload(extra: ["amount": amt, "rechargeAmount": amt]))
+                }
+                actionButton("تعديل الشحن التلقائي") {
+                    guard let amt = Double(input2), amt > 0 else { message = "اكتب مبلغ صحيح الأول"; return }
+                    confirm = ConfirmAction(title: "تعديل الشحن التلقائي؟",
+                        body: "المبلغ الجديد \(amt) جنيه، والتنفيذ عند WE.",
+                        path: "cz/v1/business/modifyAutoRecharge",
+                        payload: basePayload(extra: ["amount": amt, "rechargeAmount": amt]))
+                }
+            }
+        case "cards":
+            VStack(spacing: 10) {
+                Text("كروتك المحفوظة وحالة الدفع التلقائي من WE تحت — NeoWe مش بيشوف رقم الكارت. الدفع بكارت محفوظ أو Apple Pay بيتم تأكيده عند WE.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                TextField("مبلغ الدفع (جنيه)", text: $input2)
+                    .keyboardType(.decimalPad).padding().glassCard(radius: 16)
+                actionButton("ادفع بالكارت المحفوظ") {
+                    guard let amt = Double(input2), amt > 0 else { message = "اكتب مبلغ صحيح الأول"; return }
+                    confirm = ConfirmAction(title: "دفع بالكارت المحفوظ؟",
+                        body: "هيتخصم \(amt) جنيه من كارتك المحفوظ عند WE. العملية مرة واحدة.",
+                        path: "cz/v1/pay/paymentWithSavedCard",
+                        payload: basePayload(extra: ["amount": amt, "payAmount": amt]))
+                }
+                NavigationLink { OfficialPageView(title: "الدفع — WE الرسمي", urlString: WECatalog.portal) } label: {
+                    Label("Apple Pay / كارت جديد على بوابة WE الرسمية", systemImage: "applelogo")
+                        .frame(maxWidth: .infinity).padding()
+                }.buttonStyle(.glass).tint(.purple)
+            }
+        case "transfer":
+            VStack(spacing: 10) {
+                TextField("رقم الخط اللي هتحوله", text: $input1)
+                    .keyboardType(.phonePad).padding().glassCard(radius: 16)
+                TextField("المبلغ (جنيه)", text: $input2)
+                    .keyboardType(.decimalPad).padding().glassCard(radius: 16)
+                actionButton("حوّل الرصيد") {
+                    let number = input1.filter(\.isNumber)
+                    guard number.count >= 9, let amt = Double(input2), amt > 0 else {
+                        message = "اكتب الرقم والمبلغ صح الأول"; return }
+                    confirm = ConfirmAction(title: "تحويل رصيد؟",
+                        body: "هيتحول \(amt) جنيه لرقم \(number) من رصيدك، وWE ممكن تخصم رسوم تحويل. العملية مرة واحدة ومش بتتلغي.",
+                        path: "cbs/ar/transferBalance",
+                        payload: basePayload(extra: ["toMsisdn": number, "targetNumber": number,
+                                                     "serviceNumber": number, "amount": amt, "transferAmount": amt]))
+                }
+            }
+        case "salefny":
+            VStack(spacing: 10) {
+                Text("سلفني: 5 جيجا ليومين بالسرعة الأصلية لو خطك واقف لعدم السداد، والمبلغ بيتخصم لما تشحن — السعر والشروط النهائية عند WE.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                actionButton("اشترك في سلفني") {
+                    confirm = ConfirmAction(title: "سلفني إنترنت؟",
+                        body: "WE هتفعّل سلفني على خطك وتخصم تكلفته من أول شحنة جاية حسب شروطها.",
+                        path: "cz/v1/order/subscribeToSalfnyOffer", payload: basePayload())
+                }
+            }
+        case "consumption-limit":
+            VStack(spacing: 10) {
+                TextField("حد الاستهلاك (جيجا)", text: $input2)
+                    .keyboardType(.decimalPad).padding().glassCard(radius: 16)
+                actionButton("غيّر حد الاستهلاك") {
+                    guard let gb = Double(input2), gb > 0 else { message = "اكتب حد صحيح الأول"; return }
+                    confirm = ConfirmAction(title: "تغيير حد الاستهلاك؟",
+                        body: "حد الاستهلاك الجديد \(gb) جيجا، والتنفيذ عند WE.",
+                        path: "cz/v1/consumptionlimit/changeConsumptionLimit",
+                        payload: basePayload(extra: ["limit": gb, "consumptionLimit": gb, "quota": gb]))
+                }
+            }
+        case "suspend-resume":
+            VStack(spacing: 10) {
+                Text("إيقاف الخدمة مؤقتاً أو إعادة تشغيلها بيتنفذ عند WE وممكن يأثر على الفاتورة/التجديد.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                actionButton("إيقاف الخدمة مؤقتاً") {
+                    confirm = ConfirmAction(title: "إيقاف الخدمة؟",
+                        body: "WE هتوقف خدمتك مؤقتاً حسب شروطها. متأكد؟",
+                        path: "cz/v1/subs/suspendResumeService",
+                        payload: basePayload(extra: ["action": "suspend", "operationType": "SUSPEND"]))
+                }
+                actionButton("إعادة تشغيل الخدمة") {
+                    confirm = ConfirmAction(title: "إعادة تشغيل الخدمة؟",
+                        body: "WE هتعيد تشغيل خدمتك حسب شروطها.",
+                        path: "cz/v1/subs/suspendResumeService",
+                        payload: basePayload(extra: ["action": "resume", "operationType": "RESUME"]))
+                }
+            }
+        case "appointment":
+            VStack(spacing: 10) {
+                Text("مواعيدك وفروع WE من حسابك تحت. لحجز موعد اكتب رقم الفرع (من القائمة) والتاريخ، والتأكيد النهائي عند WE.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                TextField("رقم/كود الفرع", text: $input1).padding().glassCard(radius: 16)
+                TextField("التاريخ والوقت (مثال 2027-01-05 12:00)", text: $input2).padding().glassCard(radius: 16)
+                actionButton("احجز الموعد") {
+                    guard !input1.isEmpty, !input2.isEmpty else { message = "اكتب الفرع والتاريخ الأول"; return }
+                    confirm = ConfirmAction(title: "حجز موعد؟",
+                        body: "فرع \(input1) — \(input2). التأكيد عند WE.",
+                        path: "cz/v1/reserveyourturn/takeAppointment",
+                        payload: basePayload(extra: ["branchId": input1, "appointmentDate": input2, "date": input2]))
+                }
+            }
+        case "family", "ott", "esim", "messages", "orders", "cdr":
+            Text("البيانات اللي تحت جاية من حسابك على WE مباشرة. لو فاضية، WE ما رجّعتش حاجة للخدمة دي على خطك.")
+                .font(.subheadline).foregroundStyle(.secondary)
         default:
             EmptyView()
         }
@@ -257,7 +374,7 @@ struct PortalServiceView: View {
     private func actionButton(_ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(label).bold().frame(maxWidth: .infinity).padding()
-        }.buttonStyle(.borderedProminent).tint(.purple).disabled(loading)
+        }.buttonStyle(.glassProminent).tint(.purple).disabled(loading)
     }
 
     private func basePayload(extra: [String: Any] = [:]) -> [String: Any] {
@@ -267,17 +384,25 @@ struct PortalServiceView: View {
     }
 
     private func confirmPlan(_ row: PortalRow) {
-        let isChange = kind == "change-plan"
+        let path: String; let title: String
+        var extra: [String: Any] = ["offeringId": row.offeringId, "offerId": row.offeringId]
+        switch kind {
+        case "change-plan": path = "cz/v1/business/orderCommitForChangeMainOffering"; title = "تغيير الباقة؟"
+        case "pay-others":
+            path = "cz/v1/custom/subscribeOfferForOthers"; title = "الدفع لحد تاني؟"
+            let number = input1.filter(\.isNumber)
+            extra["serviceNumber"] = number; extra["servNumber"] = number
+        case "ott": path = "cz/v1/resource/changeOtt"; title = "تفعيل خدمة OTT؟"
+        default: path = "cz/v1/business/orderCommitForSupplementaryOffer"; title = "شراء الباقة الإضافية؟"
+        }
         confirm = ConfirmAction(
-            title: isChange ? "تغيير الباقة؟" : "شراء الباقة الإضافية؟",
-            body: "\(row.title)\(row.value.isEmpty ? "" : " — \(row.value)")\nالتنفيذ على WE وهيتخصم من رصيدك حسب سعرها الرسمي شامل الضريبة.",
-            path: isChange ? "cz/v1/business/orderCommitForChangeMainOffering"
-                           : "cz/v1/business/orderCommitForSupplementaryOffer",
-            payload: basePayload(extra: ["offeringId": row.offeringId, "offerId": row.offeringId]))
+            title: title,
+            body: "\(row.title)\(row.value.isEmpty ? "" : " — \(row.value)")
+التنفيذ على WE وهيتخصم من رصيدك/وسيلة دفعك حسب سعرها الرسمي شامل الضريبة.",
+            path: path, payload: basePayload(extra: extra))
     }
 
     private func execute(_ c: ConfirmAction) async {
-        if store.demoMode { message = "وضع تجريبي: ما اتنفذش حاجة على WE."; return }
         loading = true; message = nil
         defer { loading = false }
         do {
@@ -292,10 +417,6 @@ struct PortalServiceView: View {
     private func checkOther() async {
         let number = input1.filter(\.isNumber)
         guard number.count >= 9 else { message = "اكتب رقم الخدمة كامل الأول"; return }
-        if store.demoMode {
-            rows = [PortalRow(title: "باقة إضافية 20 جيجا", subtitle: "تجريبي", value: "60.00", offeringId: "demo")]
-            return
-        }
         loading = true; defer { loading = false }
         do {
             let check = try await WEAPI.shared.portalPost(
@@ -313,7 +434,6 @@ struct PortalServiceView: View {
     }
 
     private func load() async {
-        if store.demoMode { loadDemo(); return }
         guard WEAPI.shared.hasSession else {
             message = "سجّل دخول الأول عشان الخدمة تشتغل على حسابك."; return
         }
@@ -331,6 +451,14 @@ struct PortalServiceView: View {
         case "stores": paths = ["cz/v1/store/queryWeStores", "cz/v1/store/queryCities"]
         case "appointment": paths = ["cz/v1/reserveyourturn/getCustomerAppointments", "cz/v1/reserveyourturn/getCities", "cz/v1/reserveyourturn/getBranches"]
         case "news": paths = ["/cz/v1/newfromwe/getNewFromWeList", "/cz/v1/promotion/queryPromotions"]
+        case "auto-recharge": paths = ["cz/v1/business/queryAutoRechargeInfo"]
+        case "cards": paths = ["/cz/v1/pay/getCustomerTokens", "/cz/v1/pay/hasBoundCard", "/cz/v1/pay/queryDefaultCardForAutoPaymentEcare"]
+        case "family": paths = ["cz/cbs/bb/queryFamilyUsage", "cz/cbs/bb/queryFamilyShared"]
+        case "ott": paths = ["cz/v1/resource/getOttList"]
+        case "esim": paths = ["cz/v1/esim/queryESimDetail"]
+        case "messages": paths = ["/v1/message/queryMessages", "/v1/notice/queryNoticeList"]
+        case "orders": paths = ["/v1/order/getCustOrders"]
+        case "cdr": paths = ["cbs/bb/queryCdr"]
         default: paths = []
         }
         var collected: [PortalRow] = []
@@ -355,35 +483,4 @@ struct PortalServiceView: View {
         } else { message = nil }
     }
 
-    private func loadDemo() {
-        switch kind {
-        case "usage-history":
-            rows = (0..<7).map { i in
-                PortalRow(title: "يوم \(i + 1)", subtitle: "استهلاك يومي",
-                          value: String(format: "%.1f جيجا", Double(18 - i * 2)))
-            }
-        case "invoices":
-            rows = [PortalRow(title: "فاتورة الإنترنت المنزلي", subtitle: "مستحقة", value: "273.60"),
-                    PortalRow(title: "فاتورة الخط الأرضي", subtitle: "مدفوعة", value: "45.00")]
-        case "logs":
-            rows = [PortalRow(title: "شحن رصيد", subtitle: "بطاقة بنكية", value: "300.00"),
-                    PortalRow(title: "تجديد باقة", subtitle: "خصم تلقائي", value: "273.60")]
-        case "bonus": headline = "نقط WE Bonus: 1250"
-            rows = [PortalRow(title: "كل نقطة = جنيه عند الشركاء", subtitle: "استبدال من فروع WE والشركاء")]
-        case "lines":
-            rows = [PortalRow(title: "إنترنت منزلي", subtitle: store.snapshot?.landlineMasked ?? ""),
-                    PortalRow(title: "خط أرضي", subtitle: "مرتبط بنفس الحساب")]
-        case "change-plan":
-            rows = WECatalog.planCatalog.map { PortalRow(title: $0.0, subtitle: "من غير الضريبة", value: $0.1, offeringId: "demo") }
-        case "buy-addon":
-            rows = WECatalog.addOns.map { PortalRow(title: $0.0, subtitle: $0.1, offeringId: "demo") }
-        case "stores":
-            rows = [PortalRow(title: "فرع WE — فلمنج، إسكندرية", subtitle: "تجريبي")]
-        case "appointment":
-            rows = [PortalRow(title: "مفيش مواعيد محجوزة", subtitle: "احجز من بوابة WE أو 111")]
-        case "news":
-            rows = WEAPI.fallbackOffers.prefix(5).map { PortalRow(title: $0.title, subtitle: $0.summary) }
-        default: break
-        }
-    }
 }

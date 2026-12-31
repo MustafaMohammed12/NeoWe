@@ -12,24 +12,24 @@ https://github.com/asstt765/we-quota-monitor
 |---|---|---|
 | Home usage/remaining/renewal/balance/speed | Native | api-my.te.eg offerings+freeUnit+balance |
 | Add-on bundles owned | Native display | freeUnit |
-| Early renew / change plan / buy add-on | Services tab | official my.te.eg in-app |
-| Recharge / pay bill / pay for others | Recharge + Services | official my.te.eg in-app |
-| WE Space catalogue/add-ons/gaming/Salefny prices | Native info | te.eg published prices |
+| Early renew / change plan / buy add-on / gaming / Salefny | Native | portal endpoints (ENDPOINTS.md), confirm first |
+| Recharge voucher / pay for others / transfer / auto-recharge / saved cards | Native | portal endpoints; Apple Pay/new card official portal |
+| WE Space catalogue | Native | change-plan endpoint list for the line (real WE prices) |
 | Usage forecast + VAT recharge calculator | Native | computed from snapshot |
 | Offers/news | Native list | te.eg promotions |
-| WE Bonus points/deals | Services tab | official te.eg page (points need WE login there) |
+| WE Bonus points | Native | getLoyaltyPoints; deals official te.eg page |
 | WE Pay wallet | Services tab | official te.eg page / *7# / 565 |
 | Mobile lines (Control/Nitro/Gold, codes) | Codes native, plans official page | USSD from WE SIM; no mobile login in NeoWe |
 | WE Air | Services tab | official te.eg page |
 | Landline plans/add-ons | Services tab | official FAQ/portal |
 | Fault report / request / complaint / chat | Support + Services | 19777/111/chat/portal |
 | Stores | Support link | te.eg |
-| Multi-line management | Info + portal | full linking only in MyWE/portal |
+| Associated lines / family / OTT / eSIM / messages / orders / CDR | Native | portal endpoints (ENDPOINTS.md) |
 | Router/Wi-Fi management | Native guide | router page 192.168.1.1; no router login stored |
 | Notifications | Local quota alert | no push server (privacy) |
 | Account/profile/delete account | Account tab + official delete page | |
-| Usage history (daily/monthly) | Not yet | no documented e-channel endpoint in open-source clients |
-| In-app card payment, Bonus redemption, ticket tracking, parental controls | Not feasible | private MyWE APIs only; official channels linked |
+| Usage history (daily/monthly) | Native | queryDailyUsage/queryUsageStatistics/getBillingUsage |
+| Bonus partner redemption, parental controls, WE Pay wallet txns | Official channels | no public endpoint; native info + official page, no fake success |
 
 Privacy unchanged: session memory-only, Keychain only if remember-me,
 official web views use a non-persistent data store, no tracking/server.

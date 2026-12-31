@@ -8,12 +8,14 @@ struct NeoWeApp: App {
             RootView()
                 .environmentObject(store)
                 .preferredColorScheme(store.colorScheme)
+                .tint(.purple)
         }
     }
 }
 
 struct RootView: View {
     @EnvironmentObject var store: Store
+    // -tab launch arg is used only by scripts/screenshots.sh (simulator).
     @State private var tab: Int = {
         let args = ProcessInfo.processInfo.arguments
         if let i = args.firstIndex(of: "-tab"), i + 1 < args.count {
@@ -21,50 +23,21 @@ struct RootView: View {
         }
         return 0
     }()
-    private let tabs: [(String, String)] = [
-        ("الرئيسية", "house.fill"), ("الباقات", "shippingbox.fill"),
-        ("خدمات", "square.grid.2x2.fill"), ("العروض", "gift.fill"),
-        ("الشحن", "creditcard.fill"), ("الدعم", "lifepreserver.fill"),
-        ("حسابي", "person.crop.circle.fill")
-    ]
     var body: some View {
         if store.isLoggedIn {
-            ZStack(alignment: .bottom) {
-                Group {
-                    switch tab {
-                    case 1: PackagesView()
-                    case 2: ServicesView()
-                    case 3: OffersView()
-                    case 4: RechargeView()
-                    case 5: SupportView()
-                    case 6: AccountView()
-                    default: HomeView()
-                    }
-                }
-                .padding(.bottom, 64)
-                HStack(spacing: 0) {
-                    ForEach(Array(tabs.enumerated()), id: \.offset) { i, t in
-                        Button {
-                            withAnimation(.easeOut(duration: 0.18)) { tab = i }
-                        } label: {
-                            VStack(spacing: 3) {
-                                Image(systemName: t.1).font(.system(size: 17))
-                                Text(t.0).font(.caption2)
-                            }
-                            .foregroundStyle(tab == i ? Color.purple : Color.secondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 6)
-                .glassCard(radius: 28)
-                .padding(.horizontal, 14)
-                .padding(.bottom, 8)
-                .environment(\.layoutDirection, .rightToLeft)
+            // Native iOS 26 TabView: system Liquid Glass tab bar that
+            // minimizes on scroll — no custom tab bar, no fake glass.
+            TabView(selection: $tab) {
+                Tab("الرئيسية", systemImage: "house.fill", value: 0) { HomeView() }
+                Tab("الباقات", systemImage: "shippingbox.fill", value: 1) { PackagesView() }
+                Tab("خدمات", systemImage: "square.grid.2x2.fill", value: 2) { ServicesView() }
+                Tab("العروض", systemImage: "gift.fill", value: 3) { OffersView() }
+                Tab("الشحن", systemImage: "creditcard.fill", value: 4) { RechargeView() }
+                Tab("الدعم", systemImage: "lifepreserver.fill", value: 5) { SupportView() }
+                Tab("حسابي", systemImage: "person.crop.circle.fill", value: 6) { AccountView() }
             }
+            .tabBarMinimizeBehavior(.onScrollDown)
+            .environment(\.layoutDirection, .rightToLeft)
             .task { await store.refresh() }
         } else {
             LoginView()

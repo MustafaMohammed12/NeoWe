@@ -22,7 +22,6 @@ struct AccountSnapshot: Codable, Equatable {
     var expires: Date?
     var daysLeft: Double?
     var syncedAt: Date = Date()
-    var isDemo: Bool = false
 
     var totalGB: Double { bundles.reduce(0) { $0 + $1.totalGB } }
     var remainGB: Double { bundles.reduce(0) { $0 + $1.remainGB } }
@@ -33,17 +32,17 @@ struct AccountSnapshot: Codable, Equatable {
         return remainGB / max(d, 1)
     }
 
-    static var demo: AccountSnapshot {
-        AccountSnapshot(
-            ownerName: "مستخدم WE", landlineMasked: "03****4567",
+    // Screenshot seeding ONLY: reachable solely via the -screenshot-seed
+    // launch argument used by scripts/screenshots.sh in the simulator.
+    // No UI path sets this; production always shows real WE data or an
+    // empty/login state.
+    static var screenshotSeed: AccountSnapshot {
+        AccountSnapshot(ownerName: "مستخدم WE", landlineMasked: "03****4567",
             offerName: "WE Space Super 200 GB", balanceEGP: 86.50, renewalEGP: 240,
             downMbps: 30, upMbps: 3,
-            bundles: [
-                BundleQuota(name: "الباقة الأساسية", isMain: true, totalGB: 200, usedGB: 124, remainGB: 76, expires: Date().addingTimeInterval(12 * 86400)),
-                BundleQuota(name: "باقة إضافية", isMain: false, totalGB: 20, usedGB: 5, remainGB: 15, expires: Date().addingTimeInterval(12 * 86400))
-            ],
-            expires: Date().addingTimeInterval(12 * 86400), daysLeft: 12,
-            syncedAt: Date(), isDemo: true)
+            bundles: [BundleQuota(name: "الباقة الأساسية", isMain: true, totalGB: 200, usedGB: 124, remainGB: 76, expires: Date().addingTimeInterval(12*86400)),
+                      BundleQuota(name: "باقة إضافية", isMain: false, totalGB: 20, usedGB: 5, remainGB: 15, expires: Date().addingTimeInterval(12*86400))],
+            expires: Date().addingTimeInterval(12*86400), daysLeft: 12, syncedAt: Date())
     }
 }
 

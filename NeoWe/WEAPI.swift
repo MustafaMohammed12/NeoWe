@@ -249,7 +249,7 @@ final class WEAPI {
         return AccountSnapshot(ownerName: sessOwnerName,
                                landlineMasked: Self.mask(landline),
                                offerName: accountType == "mobile" ? "خط WE موبايل" : "خط أرضي WE",
-                               syncedAt: Date(), isDemo: false)
+                               syncedAt: Date())
     }
 
     private func ownerName(_ body: [String: Any]) -> String {
@@ -425,7 +425,7 @@ final class WEAPI {
                                balanceEGP: balance, renewalEGP: meta.renewalEGP,
                                downMbps: meta.downMbps, upMbps: meta.upMbps,
                                bundles: bundles, expires: expires, daysLeft: daysLeft,
-                               syncedAt: Date(), isDemo: false)
+                               syncedAt: Date())
     }
 
     // MARK: offers & news (official public te.eg pages)
@@ -444,7 +444,6 @@ final class WEAPI {
                 seen.insert(item.url); items.append(item)
             }
         }
-        if items.isEmpty { items = Self.fallbackOffers }
         return Array(items.prefix(30))
     }
 
@@ -470,16 +469,4 @@ final class WEAPI {
         return out
     }
 
-    static let fallbackOffers: [OfferItem] = [
-        OfferItem(title: "Devices Promo", summary: "Buy your new device and enjoy up to 2 TB of free internet, 0% interest from WE Stores or E-Shop", url: "https://te.eg/en/w/devices-promo", kind: "offer"),
-        OfferItem(title: "Higher Speed and Extra Gigabytes", summary: "100 GB gift for 3 months when upgrading to higher speed", url: "https://www.te.eg/en/personal/promotions/we-internet-promotions", kind: "offer"),
-        OfferItem(title: "MyWE Promo", summary: "5GB gift when you register on MyWE App for the first time", url: "https://www.te.eg/en/personal/promotions/we-internet-promotions", kind: "offer"),
-        OfferItem(title: "WE Pay Gigabytes Promotion", summary: "Create a WE Pay wallet and get 3.25 GBs Mobile Internet", url: "https://www.te.eg/en/personal/promotions", kind: "offer"),
-        OfferItem(title: "El Abtal Promo", summary: "Double the bundle or 50% discount on Control and Nitro", url: "https://te.eg/w/el-abtal-promo-1", kind: "offer"),
-        OfferItem(title: "OneHome Bundles Promo", summary: "Subscribe to WE OneHome bundles & get 50% extra internet quota for 3 months", url: "https://te.eg/en/web/guest/w/onehome-bundles-promo", kind: "offer"),
-        OfferItem(title: "MiFi Devices Offer", summary: "For Nitro MiFi new customers, get 50% discount on MiFi devices", url: "https://www.te.eg/en/personal/promotions", kind: "offer"),
-        OfferItem(title: "WE Air 5G Routers offer", summary: "For WE Air Customers, get a discount on WE Air 5G Routers", url: "https://www.te.eg/en/personal/promotions", kind: "offer"),
-        OfferItem(title: "WE BONUS In Store Redemptions", summary: "Redeem WE Bonus points from WE stores with any of the available devices or accessories", url: "https://www.te.eg/en/personal/promotions", kind: "news"),
-        OfferItem(title: "كل عروض WE", summary: "صفحة العروض الرسمية من Telecom Egypt", url: "https://www.te.eg/en/personal/promotions", kind: "news")
-    ]
 }
