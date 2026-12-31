@@ -277,7 +277,7 @@ struct PortalServiceView: View {
                     confirm = ConfirmAction(
                         title: "إرسال البلاغ؟", body: input1,
                         path: "cz/v1/reserveyourturn/CreateIssueTicket",
-                        payload: ["subscriberId": WEAPI.shared.portalIds["subscriberId"] ?? "", "serviceNumber": WEAPI.shared.portalIds["serviceNumber"] ?? "", "description": input1, "issueDesc": input1]))
+                        payload: ["subscriberId": WEAPI.shared.portalIds["subscriberId"] ?? "", "serviceNumber": WEAPI.shared.portalIds["serviceNumber"] ?? "", "description": input1, "issueDesc": input1])
                 }
                 Link(destination: URL(string: "tel://19777")!) {
                     Label("أو كلّم الدعم الفني 19777", systemImage: "phone.fill")
@@ -300,14 +300,14 @@ struct PortalServiceView: View {
                     confirm = ConfirmAction(title: "تفعيل الشحن التلقائي؟",
                         body: "WE هتشحن \(amt) جنيه تلقائياً من وسيلة دفعك المسجلة حسب شروطها.",
                         path: "cz/v1/business/activateAutoRecharge",
-                        payload: ["serviceNumber": WEAPI.shared.portalIds["servNumber"] ?? "", "serviceNumberType": "FBB", "autoPaymentAmount": String(amt), "acctId": WEAPI.shared.portalIds["acctId"] ?? "", "isFmc": false]))
+                        payload: ["serviceNumber": WEAPI.shared.portalIds["servNumber"] ?? "", "serviceNumberType": "FBB", "autoPaymentAmount": String(amt), "acctId": WEAPI.shared.portalIds["acctId"] ?? "", "isFmc": false])
                 }
                 actionButton("تعديل الشحن التلقائي") {
                     guard let amt = Double(input2), amt > 0 else { message = "اكتب مبلغ صحيح الأول"; return }
                     confirm = ConfirmAction(title: "تعديل الشحن التلقائي؟",
                         body: "المبلغ الجديد \(amt) جنيه، والتنفيذ عند WE.",
                         path: "cz/v1/business/modifyAutoRecharge",
-                        payload: ["serviceNumber": WEAPI.shared.portalIds["servNumber"] ?? "", "serviceNumberType": "FBB", "autoPaymentAmount": String(amt), "acctId": WEAPI.shared.portalIds["acctId"] ?? "", "isFmc": false]))
+                        payload: ["serviceNumber": WEAPI.shared.portalIds["servNumber"] ?? "", "serviceNumberType": "FBB", "autoPaymentAmount": String(amt), "acctId": WEAPI.shared.portalIds["acctId"] ?? "", "isFmc": false])
                 }
             }
         case "cards":
@@ -378,13 +378,13 @@ struct PortalServiceView: View {
                     confirm = ConfirmAction(title: "إيقاف الخدمة؟",
                         body: "WE هتوقف خدمتك مؤقتاً حسب شروطها. متأكد؟",
                         path: "cz/v1/subs/suspendResumeService",
-                        payload: ["subscriberId": WEAPI.shared.portalIds["subscriberId"] ?? "", "operType": "SUSPEND", "action": "suspend"]))
+                        payload: ["subscriberId": WEAPI.shared.portalIds["subscriberId"] ?? "", "operType": "SUSPEND", "action": "suspend"])
                 }
                 actionButton("إعادة تشغيل الخدمة") {
                     confirm = ConfirmAction(title: "إعادة تشغيل الخدمة؟",
                         body: "WE هتعيد تشغيل خدمتك حسب شروطها.",
                         path: "cz/v1/subs/suspendResumeService",
-                        payload: ["subscriberId": WEAPI.shared.portalIds["subscriberId"] ?? "", "operType": "RESUME", "action": "resume"]))
+                        payload: ["subscriberId": WEAPI.shared.portalIds["subscriberId"] ?? "", "operType": "RESUME", "action": "resume"])
                 }
             }
         case "appointment":
