@@ -184,6 +184,7 @@ struct PortalServiceView: View {
                 Text("الخدمة دي بتتنفذ على سيرفرات WE الرسمية بحسابك، وواجهتها هنا بنفس خطوات MyWE. لو WE رفضت الطلب هنعرض رسالتها زي ما هي.")
             }
         }
+        .listStyle(.insetGrouped)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .environment(\.layoutDirection, .rightToLeft)
@@ -216,8 +217,7 @@ struct PortalServiceView: View {
                         title: "شحن كارت؟",
                         body: "هيتشحن الكارت على خط الإنترنت المنزلي المسجل. العملية بتتنفذ مرة واحدة على WE.",
                         path: "cbs/ar/topUpByVoucher",
-                        payload: basePayload(extra: ["voucherNo": input1.filter(\.isNumber),
-                                                      "cardNo": input1.filter(\.isNumber)]))
+                        payload: ["acctId": WEAPI.shared.portalIds["acctId"] ?? "", "subscriberId": WEAPI.shared.portalIds["subscriberId"] ?? "", "voucherNo": input1.filter(\.isNumber), "cardNo": input1.filter(\.isNumber), "msisdn": WEAPI.shared.portalIds["msisdn"] ?? ""])
                 }
             }
         case "pay-others":
@@ -233,10 +233,32 @@ struct PortalServiceView: View {
                         .font(.subheadline)
                 }
                 actionButton("تجديد مبكر دلوقتي") {
+                    // Real portal flow (decoded home chunk renewMainOffer):
+                    // orderCommitForSupplementaryOffer, businessCode
+                    // ChangeOffering, ADD bean + DELETE bean for the SAME
+                    // main offering (operType 1/3, effectType 2).
+                    let ids = WEAPI.shared.portalIds
+                    guard !ids["mainOfferId", default: ""].isEmpty else {
+                        message = "لسه ما جبناش بيانات باقتك من WE — حدّث الرئيسية الأول"; return
+                    }
+                    func bean(_ oper: String, inst: Bool) -> [String: Any] {
+                        var b: [String: Any] = ["subscriberId": ids["subscriberId"] ?? "",
+                            "offeringId": ids["mainOfferId"] ?? "",
+                            "parentOfferId": ids["parentOfferId"] ?? "",
+                            "pOfferingInstId": ids["pOfferingInstId"] ?? "",
+                            "prodName": "", "operType": oper, "effectType": "2",
+                            "quantity": 1, "primaryFlag": "N"]
+                        if inst { b["offeringInstId"] = ids["offeringInstId"] ?? "" }
+                        return b
+                    }
                     confirm = ConfirmAction(
                         title: "تجديد مبكر؟",
                         body: "WE هتجدد باقتك من النهاردة وتخصم تكلفة التجديد من رصيدك. اتأكد إن رصيدك يكفي شامل الضريبة.",
-                        path: "cbs/bc/earlyRenew", payload: basePayload())
+                        path: "cz/v1/business/orderCommitForSupplementaryOffer",
+                        payload: ["businessCode": "ChangeOffering",
+                                  "subscriberId": ids["subscriberId"] ?? "",
+                                  "ownerType": "S", "orderInfo": NSNull(),
+                                  "subsProductBeanList": [bean("1", inst: false), bean("3", inst: true)]])
                 }
             }
         case "promise":
@@ -244,7 +266,7 @@ struct PortalServiceView: View {
                 confirm = ConfirmAction(
                     title: "وعد بالدفع؟",
                     body: "طلب إمهال سداد من WE حسب شروطها. التنفيذ والقبول عند WE.",
-                    path: "cz/v1/custom/promiseToPay", payload: basePayload())
+                    path: "cz/v1/custom/promiseToPay", payload: ["subscriberId": WEAPI.shared.portalIds["subscriberId"] ?? "", "acctId": WEAPI.shared.portalIds["acctId"] ?? "", "msisdn": WEAPI.shared.portalIds["msisdn"] ?? ""])
             }
         case "ticket":
             Section {
@@ -255,7 +277,7 @@ struct PortalServiceView: View {
                     confirm = ConfirmAction(
                         title: "إرسال البلاغ؟", body: input1,
                         path: "cz/v1/reserveyourturn/CreateIssueTicket",
-                        payload: basePayload(extra: ["description": input1, "issueDesc": input1]))
+                        payload: ["subscriberId": WEAPI.shared.portalIds["subscriberId"] ?? "", "serviceNumber": WEAPI.shared.portalIds["serviceNumber"] ?? "", "description": input1, "issueDesc": input1]))
                 }
                 Link(destination: URL(string: "tel://19777")!) {
                     Label("أو كلّم الدعم الفني 19777", systemImage: "phone.fill")
@@ -278,14 +300,14 @@ struct PortalServiceView: View {
                     confirm = ConfirmAction(title: "تفعيل الشحن التلقائي؟",
                         body: "WE هتشحن \(amt) جنيه تلقائياً من وسيلة دفعك المسجلة حسب شروطها.",
                         path: "cz/v1/business/activateAutoRecharge",
-                        payload: basePayload(extra: ["amount": amt, "rechargeAmount": amt]))
+                        payload: ["serviceNumber": WEAPI.shared.portalIds["servNumber"] ?? "", "serviceNumberType": "FBB", "autoPaymentAmount": String(amt), "acctId": WEAPI.shared.portalIds["acctId"] ?? "", "isFmc": false]))
                 }
                 actionButton("تعديل الشحن التلقائي") {
                     guard let amt = Double(input2), amt > 0 else { message = "اكتب مبلغ صحيح الأول"; return }
                     confirm = ConfirmAction(title: "تعديل الشحن التلقائي؟",
                         body: "المبلغ الجديد \(amt) جنيه، والتنفيذ عند WE.",
                         path: "cz/v1/business/modifyAutoRecharge",
-                        payload: basePayload(extra: ["amount": amt, "rechargeAmount": amt]))
+                        payload: ["serviceNumber": WEAPI.shared.portalIds["servNumber"] ?? "", "serviceNumberType": "FBB", "autoPaymentAmount": String(amt), "acctId": WEAPI.shared.portalIds["acctId"] ?? "", "isFmc": false]))
                 }
             }
         case "cards":
@@ -299,7 +321,7 @@ struct PortalServiceView: View {
                     confirm = ConfirmAction(title: "دفع بالكارت المحفوظ؟",
                         body: "هيتخصم \(amt) جنيه من كارتك المحفوظ عند WE. العملية مرة واحدة.",
                         path: "cz/v1/pay/paymentWithSavedCard",
-                        payload: basePayload(extra: ["amount": amt, "payAmount": amt]))
+                        payload: ["acctId": WEAPI.shared.portalIds["acctId"] ?? "", "amount": Int(amt * 10000), "payAmount": Int(amt * 10000)])
                 }
                 NavigationLink { OfficialPageView(title: "الدفع — WE الرسمي", urlString: WECatalog.portal) } label: {
                     Label("Apple Pay / كارت جديد على بوابة WE الرسمية", systemImage: "applelogo")
@@ -319,8 +341,11 @@ struct PortalServiceView: View {
                     confirm = ConfirmAction(title: "تحويل رصيد؟",
                         body: "هيتحول \(amt) جنيه لرقم \(number) من رصيدك، وWE ممكن تخصم رسوم تحويل. العملية مرة واحدة ومش بتتلغي.",
                         path: "cbs/ar/transferBalance",
-                        payload: basePayload(extra: ["toMsisdn": number, "targetNumber": number,
-                                                     "serviceNumber": number, "amount": amt, "transferAmount": amt]))
+                        payload: ["acctId": WEAPI.shared.portalIds["acctId"] ?? "",
+                                  "subscriberId": WEAPI.shared.portalIds["subscriberId"] ?? "",
+                                  "payeeNumber": number, "toMsisdn": number,
+                                  "amount": amt, "transferAmount": Int(amt * 10000),
+                                  "transferType": "BALANCE", "remarks": ""])
                 }
             }
         case "salefny":
@@ -330,7 +355,7 @@ struct PortalServiceView: View {
                 actionButton("اشترك في سلفني") {
                     confirm = ConfirmAction(title: "سلفني إنترنت؟",
                         body: "WE هتفعّل سلفني على خطك وتخصم تكلفته من أول شحنة جاية حسب شروطها.",
-                        path: "cz/v1/order/subscribeToSalfnyOffer", payload: basePayload())
+                        path: "cz/v1/order/subscribeToSalfnyOffer", payload: ["subscriberId": WEAPI.shared.portalIds["subscriberId"] ?? "", "msisdn": WEAPI.shared.portalIds["msisdn"] ?? "", "offeringId": WEAPI.shared.portalIds["mainOfferId"] ?? ""])
                 }
             }
         case "consumption-limit":
@@ -342,7 +367,7 @@ struct PortalServiceView: View {
                     confirm = ConfirmAction(title: "تغيير حد الاستهلاك؟",
                         body: "حد الاستهلاك الجديد \(gb) جيجا، والتنفيذ عند WE.",
                         path: "cz/v1/consumptionlimit/changeConsumptionLimit",
-                        payload: basePayload(extra: ["limit": gb, "consumptionLimit": gb, "quota": gb]))
+                        payload: ["subscriberId": WEAPI.shared.portalIds["subscriberId"] ?? "", "spendingLimitList": [["spendingLimitInfo": ["operType": "2", "limitValue": gb, "measureId": "1109"], "spendingLimitNotifyInfos": []]]])
                 }
             }
         case "suspend-resume":
@@ -353,13 +378,13 @@ struct PortalServiceView: View {
                     confirm = ConfirmAction(title: "إيقاف الخدمة؟",
                         body: "WE هتوقف خدمتك مؤقتاً حسب شروطها. متأكد؟",
                         path: "cz/v1/subs/suspendResumeService",
-                        payload: basePayload(extra: ["action": "suspend", "operationType": "SUSPEND"]))
+                        payload: ["subscriberId": WEAPI.shared.portalIds["subscriberId"] ?? "", "operType": "SUSPEND", "action": "suspend"]))
                 }
                 actionButton("إعادة تشغيل الخدمة") {
                     confirm = ConfirmAction(title: "إعادة تشغيل الخدمة؟",
                         body: "WE هتعيد تشغيل خدمتك حسب شروطها.",
                         path: "cz/v1/subs/suspendResumeService",
-                        payload: basePayload(extra: ["action": "resume", "operationType": "RESUME"]))
+                        payload: ["subscriberId": WEAPI.shared.portalIds["subscriberId"] ?? "", "operType": "RESUME", "action": "resume"]))
                 }
             }
         case "appointment":
@@ -374,7 +399,7 @@ struct PortalServiceView: View {
                     confirm = ConfirmAction(title: "حجز موعد؟",
                         body: "فرع \(input1) — \(dateText(appointmentDate)). التأكيد عند WE.",
                         path: "cz/v1/reserveyourturn/takeAppointment",
-                        payload: basePayload(extra: ["branchId": input1, "appointmentDate": when, "date": when]))
+                        payload: ["subscriberId": WEAPI.shared.portalIds["subscriberId"] ?? "", "branchId": input1, "appointmentDate": when])
                 }
             }
         case "family", "ott", "esim", "messages", "orders", "cdr":
@@ -398,21 +423,47 @@ struct PortalServiceView: View {
     }
 
     private func confirmPlan(_ row: PortalRow) {
-        let path: String; let title: String
-        var extra: [String: Any] = ["offeringId": row.offeringId, "offerId": row.offeringId]
+        let ids = WEAPI.shared.portalIds
+        func bean(offeringId: String, oper: String, primary: String, inst: String? = nil) -> [String: Any] {
+            var b: [String: Any] = ["subscriberId": ids["subscriberId"] ?? "",
+                "offeringId": offeringId, "parentOfferId": "", "pOfferingInstId": "",
+                "prodName": row.title, "operType": oper, "effectType": "2",
+                "quantity": 1, "primaryFlag": primary]
+            if let inst { b["offeringInstId"] = inst }
+            return b
+        }
+        let path: String; let title: String; let payload: [String: Any]
         switch kind {
-        case "change-plan": path = "cz/v1/business/orderCommitForChangeMainOffering"; title = "تغيير الباقة؟"
+        case "change-plan":
+            path = "cz/v1/business/orderCommitForChangeMainOffering"; title = "تغيير الباقة؟"
+            payload = ["businessCode": "ChangeMainOffering",
+                       "subscriberId": ids["subscriberId"] ?? "", "ownerType": "S",
+                       "orderInfo": NSNull(),
+                       "subsProductBeanList": [
+                           bean(offeringId: row.offeringId, oper: "1", primary: "Y"),
+                           bean(offeringId: ids["mainOfferId"] ?? "", oper: "3", primary: "Y",
+                                inst: ids["offeringInstId"] ?? "")]]
         case "pay-others":
             path = "cz/v1/custom/subscribeOfferForOthers"; title = "الدفع لحد تاني؟"
             let number = input1.filter(\.isNumber)
-            extra["serviceNumber"] = number; extra["servNumber"] = number
-        case "ott": path = "cz/v1/resource/changeOtt"; title = "تفعيل خدمة OTT؟"
-        default: path = "cz/v1/business/orderCommitForSupplementaryOffer"; title = "شراء الباقة الإضافية؟"
+            payload = ["serviceNumber": number, "servNumber": number,
+                       "offeringId": row.offeringId, "offerId": row.offeringId,
+                       "subscriberId": ids["subscriberId"] ?? "", "acctId": ids["acctId"] ?? ""]
+        case "ott":
+            path = "cz/v1/resource/changeOtt"; title = "تفعيل خدمة OTT؟"
+            payload = ["subscriberId": ids["subscriberId"] ?? "", "msisdn": ids["msisdn"] ?? "",
+                       "offeringId": row.offeringId, "operType": "1"]
+        default:
+            path = "cz/v1/business/orderCommitForSupplementaryOffer"; title = "شراء الباقة الإضافية؟"
+            payload = ["businessCode": "ChangeOffering",
+                       "subscriberId": ids["subscriberId"] ?? "", "ownerType": "S",
+                       "orderInfo": NSNull(),
+                       "subsProductBeanList": [bean(offeringId: row.offeringId, oper: "1", primary: "N")]]
         }
         confirm = ConfirmAction(
             title: title,
             body: "\(row.title)\(row.value.isEmpty ? "" : " — \(row.value)")\nالتنفيذ على WE وهيتخصم من رصيدك/وسيلة دفعك حسب سعرها الرسمي شامل الضريبة.",
-            path: path, payload: basePayload(extra: extra))
+            path: path, payload: payload)
     }
 
     private func execute(_ c: ConfirmAction) async {
@@ -434,13 +485,13 @@ struct PortalServiceView: View {
         do {
             let check = try await WEAPI.shared.portalPost(
                 "cz/v1/custom/validateServiceNumberPay4Others",
-                json: basePayload(extra: ["serviceNumber": number, "servNumber": number]))
+                json: ["serviceNumber": number, "servNumber": number])
             guard WEAPI.shared.portalOK(check) else {
                 message = "WE: \(WEAPI.shared.portalMessage(check))"; return
             }
             let offers = try await WEAPI.shared.portalPost(
                 "cz/v1/custom/getEligibleOffersPay4Others",
-                json: basePayload(extra: ["serviceNumber": number, "servNumber": number]))
+                json: ["serviceNumber": number, "servNumber": number])
             rows = PortalParser.rows(from: offers)
             if rows.isEmpty { message = "الرقم سليم، بس WE ما رجّعتش عروض متاحة للدفع ليه." }
         } catch { message = error.localizedDescription }
@@ -474,11 +525,41 @@ struct PortalServiceView: View {
         case "cdr": paths = ["cbs/bb/queryCdr"]
         default: paths = []
         }
+        let ids = WEAPI.shared.portalIds
+        let loadPayload: [String: Any]
+        switch kind {
+        case "invoices", "logs", "cards":
+            loadPayload = ["acctId": ids["acctId"] ?? ""]
+        case "buy-addon":
+            loadPayload = ["newMainOfferingId": ids["mainOfferId"] ?? "",
+                           "oldMainOfferingId": ids["mainOfferId"] ?? "",
+                           "subsId": ids["subscriberId"] ?? ""]
+        case "change-plan":
+            loadPayload = ["subscriberId": ids["subscriberId"] ?? "",
+                           "offeringId": ids["mainOfferId"] ?? "", "msisdn": ids["msisdn"] ?? "",
+                           "numberServiceType": "FBB"]
+        case "auto-recharge":
+            loadPayload = ["serviceNumber": ids["servNumber"] ?? "",
+                           "serviceNumberType": "FBB", "isFmc": false]
+        case "cdr":
+            let fmt = DateFormatter(); fmt.dateFormat = "yyyy-MM-dd HH:mm:ss"
+            loadPayload = ["subscriberId": ids["subscriberId"] ?? "", "serviceCategory": "",
+                           "billCycleId": "", "startNum": 0, "pageSize": 10,
+                           "startTime": fmt.string(from: Date().addingTimeInterval(-30 * 86400)),
+                           "endTime": fmt.string(from: Date())]
+        case "stores", "news", "appointment":
+            loadPayload = [:]
+        case "usage-history", "bonus", "ott", "family":
+            loadPayload = ["subscriberId": ids["subscriberId"] ?? "", "msisdn": ids["msisdn"] ?? "",
+                           "numberServiceType": "FBB"]
+        default:
+            loadPayload = ["subscriberId": ids["subscriberId"] ?? ""]
+        }
         var collected: [PortalRow] = []
         var lastError: String?
         for path in paths {
             do {
-                let v = try await WEAPI.shared.portalPost(path, json: basePayload())
+                let v = try await WEAPI.shared.portalPost(path, json: loadPayload)
                 if WEAPI.shared.portalOK(v) {
                     if kind == "bonus",
                        let pts = PortalParser.firstNumber(v, keys: ["points", "pointBalance", "loyaltyPoints", "totalPoints", "balance"]) {

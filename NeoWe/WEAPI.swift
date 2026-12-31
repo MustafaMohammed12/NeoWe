@@ -26,6 +26,15 @@ final class WEAPI {
     private var sessSubscriberId: String?
     private var sessAccountId: String?
     private var sessOwnerName = ""
+    // Real subscribed main-offering identifiers (memory only), needed by
+    // order endpoints (early renew / change plan / add-on).
+    private(set) var sessMainOfferId = ""
+    private(set) var sessOfferingInstId = ""
+    private(set) var sessParentOfferId = ""
+    private(set) var sessPOfferingInstId = ""
+    private(set) var sessServNumber = ""
+    private let deviceId = UUID().uuidString
+    private let initTimeMs = String(Int(Date().timeIntervalSince1970 * 1000))
     // Memory-only lockout guard: after WE reports max incorrect attempts,
     // refuse further network login attempts until the hour WE asked for.
     private var loginLockedUntil: Date?
@@ -82,8 +91,21 @@ final class WEAPI {
          "Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Site": "same-site"]
     }
     private func headers(csrf: String? = nil, utoken: String? = nil) -> [String: String] {
+        // Exact header set the public my.te.eg bundle interceptor adds to
+        // every busiservice call (decoded 31 Dec 2026): csrftoken,
+        // languageCode, isMobile, isCoporate, isSelfcare, channelId (702 =
+        // ECARE_WEB), delegatorSubsId, systemType, deviceId, x-client-time,
+        // x-init-time. Missing these made portal pages fail with WE 9999
+        // while login/balance/offerings (upstream protocol) worked.
         var h = corsHeaders()
-        h["channelid"] = "702"; h["isselfcare"] = "true"
+        h["channelid"] = "702"; h["channelId"] = "702"
+        h["isselfcare"] = "true"; h["isSelfcare"] = "true"
+        h["isMobile"] = "false"; h["isCoporate"] = "false"
+        h["languageCode"] = "ar-EG"
+        h["delegatorSubsId"] = ""; h["systemType"] = ""
+        h["deviceId"] = deviceId
+        h["x-client-time"] = String(Int(Date().timeIntervalSince1970 * 1000))
+        h["x-init-time"] = initTimeMs
         if let csrf { h["csrftoken"] = csrf }
         if let utoken, !utoken.isEmpty { h["u-token"] = utoken }
         return h
@@ -106,10 +128,20 @@ final class WEAPI {
     }
     private func headerMsg(_ v: [String: Any]) -> String {
         let h = v["header"] as? [String: Any] ?? [:]
-        for k in ["retMsg", "errorMsg", "description"] {
-            if let s = h[k] as? String, !s.trimmingCharacters(in: .whitespaces).isEmpty { return s }
+        let b = v["body"] as? [String: Any] ?? [:]
+        var parts: [String] = []
+        for src in [h, b] {
+            for k in ["retMsg", "resultMsg", "errorMsg", "description", "message"] {
+                if let s = src[k] as? String, !s.trimmingCharacters(in: .whitespaces).isEmpty,
+                   !parts.contains(s) { parts.append(s) }
+            }
         }
-        return "رمز الخطأ \(h["retCode"] ?? "?")"
+        let code = String(describing: h["retCode"] ?? b["resultCode"] ?? b["retCode"] ?? "")
+        if !parts.isEmpty {
+            return code.isEmpty || code == "0" ? parts.joined(separator: " — ")
+                : "\(parts.joined(separator: " — ")) (رمز WE \(code))"
+        }
+        return "رمز الخطأ \(code.isEmpty ? "?" : code)"
     }
     private func num(_ v: Any?) -> Double? {
         if let n = v as? NSNumber { return n.doubleValue }
@@ -233,6 +265,7 @@ final class WEAPI {
         sessLandline = landline; sessCsrf = csrf; sessAccountType = accountType
         sessUtoken = (body["utoken"] as? String) ?? (body["uToken"] as? String) ?? ""
         sessSubscriberId = subId; sessAccountId = acctId; sessOwnerName = ownerName(body)
+        sessServNumber = String(describing: (body["subscriber"] as? [String: Any])?["servNumber"] ?? "")
         if remember {
             Keychain.set(landline, for: "landline")
             Keychain.set(password, for: "password")
@@ -269,17 +302,23 @@ final class WEAPI {
 
     // MARK: official portal services (public my.te.eg bundle endpoints)
     /// Session identifiers the portal itself sends in plain calls.
+    /// Minimal session identifiers. The portal sends ONLY the fields each
+    /// endpoint needs (decoded call sites); our old kitchen-sink payload
+    /// (appLocale/isSelfcare/msisdn/serviceNumber/servNumber/...) made WE
+    /// reject portal pages with generic 9999.
     var portalBasePayload: [String: Any] {
-        var p: [String: Any] = ["appLocale": "ar-EG", "isSelfcare": "Y"]
-        if let sessAccountId, !sessAccountId.isEmpty { p["acctId"] = sessAccountId }
+        var p: [String: Any] = [:]
         if let sessSubscriberId, !sessSubscriberId.isEmpty { p["subscriberId"] = sessSubscriberId }
-        if let sessLandline {
-            p["msisdn"] = "FBB" + sessLandline.dropFirst()
-            p["serviceNumber"] = sessLandline
-            p["servNumber"] = sessLandline
-            p["numberServiceType"] = "FBB"
-        }
+        if let sessAccountId, !sessAccountId.isEmpty { p["acctId"] = sessAccountId }
         return p
+    }
+    var portalIds: [String: String] {
+        ["subscriberId": sessSubscriberId ?? "", "acctId": sessAccountId ?? "",
+         "msisdn": sessLandline.map { "FBB" + $0.dropFirst() } ?? "",
+         "servNumber": sessServNumber.isEmpty ? (sessLandline ?? "") : sessServNumber,
+         "serviceNumber": sessLandline ?? "", "mainOfferId": sessMainOfferId,
+         "offeringInstId": sessOfferingInstId, "parentOfferId": sessParentOfferId,
+         "pOfferingInstId": sessPOfferingInstId]
     }
     func portalPost(_ path: String, json: [String: Any]) async throws -> [String: Any] {
         guard let csrf = sessCsrf else { throw WEError.sessionExpired }
@@ -287,14 +326,18 @@ final class WEAPI {
         return try await post("\(apiBase)/\(clean)",
                               headers: headers(csrf: csrf, utoken: sessUtoken), json: json)
     }
-    func portalOK(_ v: [String: Any]) -> Bool { retOK(v) }
+    func portalOK(_ v: [String: Any]) -> Bool {
+        if retOK(v) { return true }
+        let b = v["body"] as? [String: Any] ?? [:]
+        return String(describing: b["resultCode"] ?? b["retCode"] ?? "") == "0"
+    }
     func portalMessage(_ v: [String: Any]) -> String { headerMsg(v) }
     var hasRememberedLogin: Bool { Keychain.get("landline") != nil && Keychain.get("password") != nil }
 
     func logout() {
         Keychain.wipeAll()
         sessLandline = nil; sessCsrf = nil; sessUtoken = nil
-        sessSubscriberId = nil; sessAccountId = nil; sessOwnerName = ""
+        sessSubscriberId = nil; sessAccountId = nil; sessOwnerName = ""; sessMainOfferId = ""; sessOfferingInstId = ""; sessParentOfferId = ""; sessPOfferingInstId = ""; sessServNumber = ""
         pendingCaptchaToken = nil; pendingLandline = nil; pendingPassword = nil; pendingRemember = false
         session.configuration.httpCookieStorage?.removeCookies(since: .distantPast)
     }
@@ -319,6 +362,8 @@ final class WEAPI {
                                     json: ["msisdn": fbb, "numberServiceType": "FBB", "groupId": ""])
         guard retOK(offers) else { throw WEError.sessionExpired }
         let meta = parseOfferings(offers)
+        sessMainOfferId = meta.mainOfferId; sessOfferingInstId = meta.offeringInstId
+        sessParentOfferId = meta.parentOfferId; sessPOfferingInstId = meta.pOfferingInstId
         guard !meta.mainOfferId.isEmpty else { throw WEError.message("تعذّر تحديد الباقة الأساسية للخط") }
 
         let units = try await post("\(apiBase)/cz/cbs/bb/queryFreeUnit", headers: h,
@@ -330,6 +375,7 @@ final class WEAPI {
 
     struct OfferMeta {
         var mainOfferId = ""; var nameAr = ""; var nameEn = ""
+        var offeringInstId = ""; var parentOfferId = ""; var pOfferingInstId = ""
         var downMbps: Double?; var upMbps: Double?; var renewalEGP: Double?
         var renews: Date?; var remainingDays: Double?
     }
@@ -344,6 +390,9 @@ final class WEAPI {
         }
         if main == nil { main = list.first { String(describing: $0["offerId"] ?? "") == mainId } ?? list[0] }
         meta.mainOfferId = mainId
+        meta.offeringInstId = String(describing: main?["offeringInstId"] ?? "")
+        meta.parentOfferId = String(describing: main?["parentOfferId"] ?? "")
+        meta.pOfferingInstId = String(describing: main?["pOfferingInstId"] ?? "")
         meta.nameAr = (main?["offerArName"] as? String ?? "").trimmingCharacters(in: .whitespaces)
         meta.nameEn = ((main?["offerEnName"] as? String) ?? (main?["offeringName"] as? String) ?? "").trimmingCharacters(in: .whitespaces)
         for p in (main?["property"] as? [[String: Any]] ?? []) {

@@ -63,3 +63,26 @@ WE Pay wallet transactions, Bonus redemption at partners, parental
 controls, push notifications (needs WE push server), router Wi-Fi
 control (local router UI only). Native interfaces + official channels
 are provided for these instead of dead links.
+
+## 9999 on all portal pages — root cause + fix (31 Dec evening, real login OK)
+Decoded main bundle string array + lazy chunks (home/productchange/etc).
+Portal interceptor adds headers to every busiservice call: csrftoken,
+languageCode, isMobile, isCoporate, isSelfcare, channelId=702 (ECARE_WEB),
+delegatorSubsId, systemType, deviceId, x-client-time, x-init-time — plus
+WASM request signing (whiteReq/req HeaderSign+BodySign, keys from
+deviceId/csrf + initTime; signing module hidden in PNG assets). NeoWe sent
+none of the extra headers and a kitchen-sink payload. Fix: exact header
+set + minimal per-endpoint payloads from decoded call sites. Signing not
+reproduced (obfuscated anti-bot module); if WE still 9999s, signing is the
+remaining gate and official-page fallback stays.
+Early renew real flow (home chunk renewMainOffer): NOT cbs/bc/earlyRenew —
+orderCommitForSupplementaryOffer {businessCode:ChangeOffering, subscriberId,
+ownerType:S, orderInfo:null, subsProductBeanList:[ADD bean, DELETE bean]}
+same main offering, operType 1/3, effectType 2, offeringInstId on DELETE.
+Convergent variant: earlyRenewForConvergentFv {subAccessCode:{primaryIdentity:
+servNumber,numberServiceType:''}, earlyRenewOffering:{offeringKey:{offeringId}}}.
+Change plan/add-on use same bean shape; buy-addon query payload
+{newMainOfferingId, oldMainOfferingId, subsId}. CDR {subscriberId,
+serviceCategory, flowType, billCycleId, startNum, pageSize, startTime, endTime}.
+Auto-recharge {serviceNumber, serviceNumberType, bankCardTokenId,
+autoPaymentAmount, autoPaymentTime, acctId, isFmc, cvv}.
